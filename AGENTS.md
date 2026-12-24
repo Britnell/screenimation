@@ -9,7 +9,19 @@ Still exploring ideas: keep things simple and easy to iterate on.
 pnpm workspace, TypeScript, runs only on the local network.
 
 - `server/`: Socket.IO server (port 3000), coordinates the phones. Node runs the TypeScript directly, no build step.
-- `web/`: Astro app (port 4321), one page per animation, probably drawn with Canvas 2D.
+- `web/`: Astro app (port 4321), one page per animation, drawn with Canvas 2D (Paper.js).
+
+## Shared canvas (`/paper`)
+
+Goal: one big imagined canvas, with each phone showing its own cutout. Drawn with Paper.js.
+
+- The big canvas is only a coordinate system. Never create a canvas that size: each phone's canvas is as big as its own screen, and the view is offset by the phone's position.
+- Every phone runs the same scene code. The server only shares small state (screen sizes, positions), never images.
+- Screens register their size in the `/paper` namespace. The server makes the largest one the master, and picks again whenever a screen joins, leaves or resizes.
+- Only the master makes random choices. It sends them when they happen (a shape starts or goes back to the top), not every frame. The server keeps the latest version for new screens and the next master.
+- Every screen works out positions from those choices and the server's time, not from the previous frame, so slow phones don't drift.
+- For now, positions are fractions of the screen, so every phone shows the whole scene.
+- Not built yet: cutouts using each screen's position, and the layout UI (openable from any screen).
 
 ## Commands
 

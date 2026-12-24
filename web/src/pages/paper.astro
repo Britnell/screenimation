@@ -1,0 +1,148 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="Paper">
+	<canvas id="canvas" data-paper-resize="true"></canvas>
+	<div id="role"></div>
+
+	<script>
+		import paper from "paper";
+		import { io } from "socket.io-client";
+
+		// One fall of one shape. Every screen works out the current position from this.
+		type Shape = {
+			x: number; // fraction of the screen width
+			start: number; // when it left the top, in server time (ms)
+			duration: number; // time to fall from top to bottom (ms)
+		};
+
+		const role = document.querySelector<HTMLElement>("#role")!;
+		paper.setup(document.querySelector<HTMLCanvasElement>("#canvas")!);
+
+		const radius = 40;
+		const { Path } = paper;
+		const items: [paper.Path, string][] = [
+			[new Path.Circle([0, 0], radius), "#ff595e"],
+			[new Path.Rectangle([0, 0], [60, 60]), "#ffca3a"],
+			[new Path.RegularPolygon([0, 0], 3, radius), "#8ac926"],
+			[new Path.Star([0, 0], 5, radius, radius / 2), "#1982c4"],
+			[new Path.RegularPolygon([0, 0], 6, radius), "#6a4c93"],
+		];
+		for (const [item, color] of items) {
+			item.fillColor = new paper.Color(color);
+			item.visible = false;
+		}
+
+		const socket = io(`http://${location.hostname}:3000/paper`);
+		let shapes: Shape[] = [];
+		let isMaster = false;
+
+		// Clocks differ between devices, so everyone uses the server's.
+		let clockOffset: number | null = null;
+		const serverTime = () => performance.now() + clockOffset!;
+
+		async function syncClock() {
+			let fastest = Infinity;
+			for (let i = 0; i < 8; i++) {
+				const sent = performance.now();
+				const time: number = await socket.emitWithAck("time");
+				const roundTrip = performance.now() - sent;
+				// The fastest reply is the most accurate. Assume half of it was the way back.
+				if (roundTrip < fastest) {
+					fastest = roundTrip;
+					clockOffset = time + roundTrip / 2 - performance.now();
+				}
+			}
+		}
+
+		function register() {
+			// Hidden pages stop animating, so they can't be the master.
+			if (!socket.connected || clockOffset === null || document.hidden) return;
+			socket.emit("register", { width: window.innerWidth, height: window.innerHeight });
+		}
+
+		async function join() {
+			await syncClock();
+			register();
+		}
+
+		socket.on("connect", () => join().catch(console.warn));
+		socket.on("disconnect", () => {
+			isMaster = false;
+			role.textContent = "disconnected";
+		});
+		window.addEventListener("resize", register);
+		document.addEventListener("visibilitychange", () => {
+			if (!socket.connected) return;
+			if (document.hidden) socket.emit("leave");
+			else join().catch(console.warn);
+		});
+
+		// Sent whenever a screen joins, leaves or changes size, as that can change the master.
+		socket.on("state", (state: { master?: string; shapes: Shape[] }) => {
+			isMaster = state.master === socket.id;
+			shapes = state.shapes;
+			role.textContent = isMaster ? "master" : "";
+		});
+		socket.on("shapes", (value: Shape[]) => (shapes = value));
+
+		const randomFall = (start: number): Shape => ({
+			x: 0.1 + Math.random() * 0.8,
+			start,
+			duration: 8000 + Math.random() * 8000,
+		});
+
+		// Master only: place the shapes at the start, and send them back to the top.
+		function updateShapes(now: number) {
+			const next = items.map((_, i) => {
+				const shape = shapes[i];
+				// Start partway down, so they don't all fall from the top together.
+				if (!shape) return randomFall(now - Math.random() * 8000);
+				return now >= shape.start + shape.duration ? randomFall(now) : shape;
+			});
+			if (next.every((shape, i) => shape === shapes[i])) return;
+			shapes = next;
+			socket.emit("shapes", shapes);
+		}
+
+		paper.view.onFrame = () => {
+			if (clockOffset === null) return;
+			const now = serverTime();
+			if (isMaster) updateShapes(now);
+
+			const { width, height } = paper.view.size;
+			items.forEach(([item], i) => {
+				const shape = shapes[i];
+				item.visible = !!shape;
+				if (!shape) return;
+				// 0 is just above the screen, 1 is just below it.
+				const progress = (now - shape.start) / shape.duration;
+				item.position = new paper.Point(shape.x * width, progress * (height + radius * 2) - radius);
+			});
+		};
+	</script>
+</Layout>
+
+<style is:global>
+	body {
+		margin: 0;
+		overflow: hidden;
+		background: #000;
+	}
+	#canvas {
+		display: block;
+		width: 100vw;
+		height: 100vh;
+		/* iOS Safari only fires taps on elements that look clickable. */
+		cursor: pointer;
+	}
+	#role {
+		position: fixed;
+		top: 0.5rem;
+		left: 0.5rem;
+		color: #888;
+		font: 0.8rem sans-serif;
+		pointer-events: none;
+	}
+</style>

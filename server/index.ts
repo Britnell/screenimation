@@ -25,4 +25,52 @@ color.on("connection", (socket) => {
   });
 });
 
+type Size = { width: number; height: number };
+// Position on the shared canvas and size, both in CSS pixels for now.
+type Screen = Size & { x: number; y: number };
+
+const paper = io.of("/paper");
+const screens = new Map<string, Screen>();
+// The master decides where the shapes are. The server only keeps the latest version,
+// for screens that join later and for the next master.
+let shapes: unknown[] = [];
+let master: string | undefined;
+
+// The largest screen is the master, because it's probably the fastest device.
+function updateMaster() {
+  const area = (id: string) => screens.get(id)!.width * screens.get(id)!.height;
+  if (!master || !screens.has(master)) master = undefined;
+  for (const id of screens.keys()) {
+    if (!master || area(id) > area(master)) master = id;
+  }
+  if (!master) shapes = [];
+  paper.emit("state", { master, shapes });
+  console.log("paper master", master, "screens", Object.fromEntries(screens));
+}
+
+paper.on("connection", (socket) => {
+  // Screens use this to work out how far their clock is from the server's.
+  socket.on("time", (reply: (time: number) => void) => reply(Date.now()));
+
+  // Sent on joining and again whenever the screen size changes.
+  socket.on("register", ({ width, height }: Size) => {
+    const { x, y } = screens.get(socket.id) ?? { x: 0, y: 0 };
+    screens.set(socket.id, { x, y, width, height });
+    updateMaster();
+  });
+
+  socket.on("shapes", (value: unknown[]) => {
+    // A screen may still send this just after losing the master role.
+    if (socket.id !== master) return;
+    shapes = value;
+    socket.broadcast.emit("shapes", shapes);
+  });
+
+  function leave() {
+    if (screens.delete(socket.id)) updateMaster();
+  }
+  socket.on("leave", leave);
+  socket.on("disconnect", leave);
+});
+
 console.log(`Socket.IO server listening on port ${port}`);
