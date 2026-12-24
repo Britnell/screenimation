@@ -18,9 +18,9 @@ Goal: one big imagined canvas, with each phone showing its own cutout. Drawn wit
 - The big canvas is only a coordinate system. Never create a canvas that size: each phone's canvas is as big as its own screen, and the view is offset by the phone's position.
 - Every phone runs the same scene code. The server only shares small state (screen sizes, positions), never images.
 - Screens register their size in the `/paper` namespace. The server makes the largest one the master, and picks again whenever a screen joins, leaves or resizes.
-- Only the master makes random choices. It sends them when they happen (a shape starts or goes back to the top), not every frame. The server keeps the latest version for new screens and the next master.
-- Every screen works out positions from those choices and the server's time, not from the previous frame, so slow phones don't drift.
-- For now, positions are fractions of the screen, so every phone shows the whole scene.
+- Only the master makes random choices. It sends them when they happen (the next colour curtain: colours, wave shape, timing), not every frame. The server keeps the latest version for new screens and the next master.
+- Every screen works out what to draw from those choices and the server's time, not from the previous frame, so slow phones don't drift.
+- Current scene: a test pattern where a new colour falls like a curtain with a wavy edge. Its shape is in fractions of the screen, so every phone shows the whole curtain. Tapping any screen opens a hue slider, and the master picks variations of that hue.
 - Not built yet: cutouts using each screen's position, and the layout UI (openable from any screen).
 
 ## Commands

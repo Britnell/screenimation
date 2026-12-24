@@ -31,9 +31,11 @@ type Screen = Size & { x: number; y: number };
 
 const paper = io.of("/paper");
 const screens = new Map<string, Screen>();
-// The master decides where the shapes are. The server only keeps the latest version,
+// The master chooses each colour curtain. The server only keeps the latest version,
 // for screens that join later and for the next master.
-let shapes: unknown[] = [];
+let curtain: unknown = null;
+// The hue that all curtain colours are variations of. Any screen can change it.
+let hue = 0;
 let master: string | undefined;
 
 // The largest screen is the master, because it's probably the fastest device.
@@ -43,8 +45,8 @@ function updateMaster() {
   for (const id of screens.keys()) {
     if (!master || area(id) > area(master)) master = id;
   }
-  if (!master) shapes = [];
-  paper.emit("state", { master, shapes });
+  if (!master) curtain = null;
+  paper.emit("state", { master, curtain, hue });
   console.log("paper master", master, "screens", Object.fromEntries(screens));
 }
 
@@ -59,11 +61,16 @@ paper.on("connection", (socket) => {
     updateMaster();
   });
 
-  socket.on("shapes", (value: unknown[]) => {
+  socket.on("curtain", (value: unknown) => {
     // A screen may still send this just after losing the master role.
     if (socket.id !== master) return;
-    shapes = value;
-    socket.broadcast.emit("shapes", shapes);
+    curtain = value;
+    socket.broadcast.emit("curtain", curtain);
+  });
+
+  socket.on("hue", (value: number) => {
+    hue = value;
+    paper.emit("hue", hue);
   });
 
   function leave() {

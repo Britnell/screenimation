@@ -5,37 +5,40 @@ import Layout from "../layouts/Layout.astro";
 <Layout title="Paper">
 	<canvas id="canvas" data-paper-resize="true"></canvas>
 	<div id="role"></div>
+	<div id="panel" hidden>
+		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
+	</div>
 
 	<script>
 		import paper from "paper";
 		import { io } from "socket.io-client";
 
-		// One fall of one shape. Every screen works out the current position from this.
-		type Shape = {
-			x: number; // fraction of the screen width
-			start: number; // when it left the top, in server time (ms)
-			duration: number; // time to fall from top to bottom (ms)
+		type Color = { hue: number; saturation: number; brightness: number };
+		// Sizes are fractions of the screen: wavelength of its width, amplitude of its height.
+		type Wave = { amplitude: number; wavelength: number; phase: number };
+		// One colour falling over the previous one. Every screen works out the current edge from this.
+		type Curtain = {
+			hue: number; // the chosen hue that the new colour is a variation of
+			from: Color;
+			to: Color;
+			waves: Wave[]; // added together to shape the bottom edge
+			start: number; // when it starts falling, in server time (ms)
+			fall: number; // time to cover the screen (ms)
+			hold: number; // time to stay on the new colour (ms)
 		};
 
 		const role = document.querySelector<HTMLElement>("#role")!;
-		paper.setup(document.querySelector<HTMLCanvasElement>("#canvas")!);
+		const panel = document.querySelector<HTMLElement>("#panel")!;
+		const slider = document.querySelector<HTMLInputElement>("#hue")!;
+		const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
+		paper.setup(canvas);
 
-		const radius = 40;
-		const { Path } = paper;
-		const items: [paper.Path, string][] = [
-			[new Path.Circle([0, 0], radius), "#ff595e"],
-			[new Path.Rectangle([0, 0], [60, 60]), "#ffca3a"],
-			[new Path.RegularPolygon([0, 0], 3, radius), "#8ac926"],
-			[new Path.Star([0, 0], 5, radius, radius / 2), "#1982c4"],
-			[new Path.RegularPolygon([0, 0], 6, radius), "#6a4c93"],
-		];
-		for (const [item, color] of items) {
-			item.fillColor = new paper.Color(color);
-			item.visible = false;
-		}
+		const background = new paper.Path({ closed: true });
+		const curtainPath = new paper.Path({ closed: true });
 
 		const socket = io(`http://${location.hostname}:3000/paper`);
-		let shapes: Shape[] = [];
+		let curtain: Curtain | null = null;
+		let hue = 0; // chosen with the slider, on any screen
 		let isMaster = false;
 
 		// Clocks differ between devices, so everyone uses the server's.
@@ -80,46 +83,108 @@ import Layout from "../layouts/Layout.astro";
 		});
 
 		// Sent whenever a screen joins, leaves or changes size, as that can change the master.
-		socket.on("state", (state: { master?: string; shapes: Shape[] }) => {
+		socket.on("state", (state: { master?: string; curtain: Curtain | null; hue: number }) => {
 			isMaster = state.master === socket.id;
-			shapes = state.shapes;
+			curtain = state.curtain;
+			setHue(state.hue);
 			role.textContent = isMaster ? "master" : "";
 		});
-		socket.on("shapes", (value: Shape[]) => (shapes = value));
+		socket.on("curtain", (value: Curtain) => (curtain = value));
+		socket.on("hue", setHue);
 
-		const randomFall = (start: number): Shape => ({
-			x: 0.1 + Math.random() * 0.8,
-			start,
-			duration: 8000 + Math.random() * 8000,
+		function setHue(value: number) {
+			hue = value;
+			slider.value = String(value);
+		}
+
+		// Sent when the slider is released. The server sends it back to every screen, this one too.
+		slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
+
+		// Tapping the canvas opens or closes the panel.
+		canvas.addEventListener("click", () => (panel.hidden = !panel.hidden));
+
+		const random = (min: number, max: number) => min + Math.random() * (max - min);
+
+		// How far colours vary from the chosen one.
+		const hueRange = 20; // degrees either way
+		const brightnessRange = 0.1;
+		const minHueStep = 12; // between two colours in a row, so the curtain is always visible
+
+		const hueDistance = (a: number, b: number) => {
+			const difference = Math.abs(a - b) % 360;
+			return Math.min(difference, 360 - difference);
+		};
+
+		function nextColor(previous: Color): Color {
+			let next: number;
+			do next = (hue + random(-hueRange, hueRange) + 360) % 360;
+			while (hueDistance(next, previous.hue) < minHueStep);
+			return {
+				hue: next,
+				saturation: 0.8,
+				brightness: 0.9 + random(-brightnessRange, brightnessRange),
+			};
+		}
+
+		// A wavelength well above 1 looks like a diagonal, around 1 like a full wave.
+		const randomWave = (maxAmplitude: number): Wave => ({
+			amplitude: random(maxAmplitude / 3, maxAmplitude),
+			wavelength: random(0.7, 3),
+			phase: random(0, Math.PI * 2),
 		});
 
-		// Master only: place the shapes at the start, and send them back to the top.
-		function updateShapes(now: number) {
-			const next = items.map((_, i) => {
-				const shape = shapes[i];
-				// Start partway down, so they don't all fall from the top together.
-				if (!shape) return randomFall(now - Math.random() * 8000);
-				return now >= shape.start + shape.duration ? randomFall(now) : shape;
-			});
-			if (next.every((shape, i) => shape === shapes[i])) return;
-			shapes = next;
-			socket.emit("shapes", shapes);
+		const nextCurtain = (from: Color, now: number): Curtain => ({
+			hue,
+			from,
+			to: nextColor(from),
+			waves: [randomWave(0.2), randomWave(0.08)],
+			// Slightly in the future, so every screen has it before it starts.
+			start: now + 500,
+			fall: random(1800, 2500),
+			hold: random(3500, 4500),
+		});
+
+		// Master only: choose the next curtain once the current one is done.
+		// A newly chosen hue skips the hold, so it shows up quickly.
+		function updateCurtain(now: number) {
+			if (curtain) {
+				const hold = curtain.hue === hue ? curtain.hold : 0;
+				if (now < curtain.start + curtain.fall + hold) return;
+			}
+			const first = { hue, saturation: 0.8, brightness: 0.9 };
+			curtain = nextCurtain(curtain?.to ?? first, now);
+			socket.emit("curtain", curtain);
 		}
 
 		paper.view.onFrame = () => {
 			if (clockOffset === null) return;
 			const now = serverTime();
-			if (isMaster) updateShapes(now);
+			if (isMaster) updateCurtain(now);
+			if (!curtain) return;
 
+			const { from, to, waves, start, fall } = curtain;
 			const { width, height } = paper.view.size;
-			items.forEach(([item], i) => {
-				const shape = shapes[i];
-				item.visible = !!shape;
-				if (!shape) return;
-				// 0 is just above the screen, 1 is just below it.
-				const progress = (now - shape.start) / shape.duration;
-				item.position = new paper.Point(shape.x * width, progress * (height + radius * 2) - radius);
+			background.segments = [[0, 0], [width, 0], [width, height], [0, height]] as any;
+			background.fillColor = new paper.Color(from);
+
+			// Starts with the whole edge above the screen, ends with all of it below.
+			const progress = Math.min(Math.max((now - start) / fall, 0), 1);
+			const reach = waves.reduce((sum, wave) => sum + wave.amplitude, 0);
+			const middle = progress * (1 + 2 * reach) - reach;
+			const steps = 48;
+			const edge = Array.from({ length: steps + 1 }, (_, i) => {
+				const x = i / steps;
+				const y = waves.reduce(
+					(sum, { amplitude, wavelength, phase }) =>
+						sum + amplitude * Math.sin((x / wavelength) * Math.PI * 2 + phase),
+					middle,
+				);
+				return [x * width, y * height];
 			});
+			// The top sits above the screen, so the shape never crosses itself.
+			const top = -height;
+			curtainPath.segments = [[0, top], ...edge, [width, top]] as any;
+			curtainPath.fillColor = new paper.Color(to);
 		};
 	</script>
 </Layout>
@@ -141,8 +206,36 @@ import Layout from "../layouts/Layout.astro";
 		position: fixed;
 		top: 0.5rem;
 		left: 0.5rem;
-		color: #888;
+		color: #fff;
 		font: 0.8rem sans-serif;
 		pointer-events: none;
+	}
+	#panel {
+		position: fixed;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		padding: 1rem;
+		border-radius: 1rem;
+		background: #fff;
+	}
+	#hue {
+		display: block;
+		width: 16rem;
+		max-width: 75vw;
+		height: 2rem;
+		margin: 0;
+		border-radius: 1rem;
+		-webkit-appearance: none;
+		appearance: none;
+		background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+	}
+	#hue::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		width: 2rem;
+		height: 2rem;
+		border: 3px solid #fff;
+		border-radius: 50%;
+		background: #333;
 	}
 </style>
