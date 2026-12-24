@@ -12,4 +12,17 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => console.log("disconnected", socket.id));
 });
 
+// Each animation gets its own namespace, so its events and state stay separate.
+const color = io.of("/color");
+let currentColor = "#000000";
+
+color.on("connection", (socket) => {
+  socket.emit("color", currentColor);
+  socket.on("color", (value: string) => {
+    currentColor = value;
+    // Everyone except the sender, which has already changed its own colour.
+    socket.broadcast.emit("color", value);
+  });
+});
+
 console.log(`Socket.IO server listening on port ${port}`);

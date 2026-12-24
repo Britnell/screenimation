@@ -1,20 +1,58 @@
 ---
-const pages = ["socket"];
+import Layout from "../layouts/Layout.astro";
+import { networkInterfaces } from "node:os";
+import { renderSVG } from "uqr";
+
+const pages = ["socket", "color"];
+
+// This runs on the computer, so it can look up its own address on the local network.
+const ip = Object.values(networkInterfaces())
+	.flat()
+	.find((address) => address?.family === "IPv4" && !address.internal)?.address;
+const url = ip && `http://${ip}:${Astro.url.port || 4321}`;
 ---
 
-<!doctype html>
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<title>Screenimation</title>
-	</head>
-	<body>
-		<h1>Screenimation</h1>
-		<ul>
-			{pages.map((page) => <li><a href={`/${page}`}>{page}</a></li>)}
-		</ul>
-	</body>
-</html>
+<Layout title="Screenimation">
+	<h1>Screenimation</h1>
+	<ul>
+		{pages.map((page) => <li><a href={`/${page}`}>{page}</a></li>)}
+	</ul>
+	<p>
+		<button id="fullscreen">Full screen</button>
+		<button id="awake">Stay awake</button>
+	</p>
+	{
+		url ? (
+			<>
+				<p>Open on another device: <a href={url}>{url}</a></p>
+				<div style="width: 16rem" set:html={renderSVG(url)} />
+			</>
+		) : (
+			<p>No local network address found. Is this computer connected to Wi-Fi?</p>
+		)
+	}
+
+	<script>
+		import { canFullscreen, isOn, setOn } from "../scripts/screen";
+
+		function setUpToggle(setting: "fullscreen" | "awake", label: string) {
+			const button = document.querySelector<HTMLButtonElement>(`#${setting}`)!;
+			const update = () => (button.textContent = `${label}: ${isOn(setting) ? "on" : "off"}`);
+			// This only saves the choice. The click then reaches the document, where screen.ts applies it.
+			button.addEventListener("click", () => {
+				setOn(setting, !isOn(setting));
+				update();
+			});
+			update();
+			return button;
+		}
+
+		const fullscreen = setUpToggle("fullscreen", "Full screen");
+		setUpToggle("awake", "Stay awake");
+
+		if (!canFullscreen) {
+			fullscreen.disabled = true;
+			fullscreen.textContent = "Full screen: use Add to Home Screen";
+		}
+	</script>
+</Layout>

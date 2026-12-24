@@ -1,0 +1,59 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="Color">
+	<div id="panel" hidden>
+		<input id="picker" type="color" aria-label="Colour" />
+	</div>
+
+	<script>
+		import { io } from "socket.io-client";
+
+		const panel = document.querySelector<HTMLElement>("#panel")!;
+		const picker = document.querySelector<HTMLInputElement>("#picker")!;
+
+		const socket = io(`http://${location.hostname}:3000/color`);
+
+		function showColor(color: string) {
+			document.body.style.background = color;
+			picker.value = color;
+		}
+
+		socket.on("color", showColor);
+
+		picker.addEventListener("input", () => {
+			showColor(picker.value);
+			socket.emit("color", picker.value);
+		});
+
+		// Tapping the background opens or closes the panel.
+		document.body.addEventListener("click", (event) => {
+			if (event.target === document.body) panel.hidden = !panel.hidden;
+		});
+	</script>
+</Layout>
+
+<style is:global>
+	body {
+		margin: 0;
+		height: 100vh;
+		background: #000;
+		/* iOS Safari only fires taps on the body when it looks clickable. */
+		cursor: pointer;
+	}
+	#panel {
+		position: fixed;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		padding: 1rem;
+		border-radius: 1rem;
+		background: #fff;
+	}
+	#picker {
+		display: block;
+		width: 8rem;
+		height: 4rem;
+	}
+</style>
