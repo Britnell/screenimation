@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="icon" href="/favicon.ico" />
+		<meta name="viewport" content="width=device-width" />
+		<title>Socket</title>
+	</head>
+	<body>
+		<h1>Socket</h1>
+		<p>Status: <span id="status">connecting…</span></p>
+		<form id="form">
+			<input id="input" aria-label="Message" placeholder="Message" autocomplete="off" required />
+			<button>Send</button>
+		</form>
+		<ul id="log"></ul>
+
+		<script>
+			import { io } from "socket.io-client";
+
+			const status = document.querySelector<HTMLElement>("#status")!;
+			const form = document.querySelector<HTMLFormElement>("#form")!;
+			const input = document.querySelector<HTMLInputElement>("#input")!;
+			const log = document.querySelector<HTMLElement>("#log")!;
+
+			// The socket server runs on the same computer that serves this page.
+			const socket = io(`http://${location.hostname}:3000`);
+
+			function addLine(text: string) {
+				const line = document.createElement("li");
+				line.textContent = text;
+				log.append(line);
+			}
+
+			socket.on("connect", () => (status.textContent = "connected"));
+			socket.on("disconnect", () => (status.textContent = "disconnected"));
+			socket.on("connect_error", (error) => (status.textContent = `error: ${error.message}`));
+			socket.on("message", (text: string) => addLine(`Server: ${text}`));
+
+			form.addEventListener("submit", (event) => {
+				event.preventDefault();
+				socket.emit("message", input.value);
+				addLine(`You: ${input.value}`);
+				input.value = "";
+			});
+		</script>
+	</body>
+</html>
