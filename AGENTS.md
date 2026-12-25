@@ -20,8 +20,10 @@ Goal: one big imagined canvas, with each phone showing its own cutout. Drawn wit
 - Screens register their size in the `/paper` namespace. The server makes the largest one the master, and picks again whenever a screen joins, leaves or resizes.
 - Only the master makes random choices. It sends them when they happen (the next colour curtain: colours, wave shape, timing), not every frame. The server keeps the latest version for new screens and the next master.
 - Every screen works out what to draw from those choices and the server's time, not from the previous frame, so slow phones don't drift.
-- Current scene: a test pattern where a new colour falls like a curtain with a wavy edge. Its shape is in fractions of the screen, so every phone shows the whole curtain. Tapping any screen opens a hue slider, and the master picks variations of that hue.
-- Not built yet: cutouts using each screen's position, and the layout UI (openable from any screen).
+- Current scene: a test pattern where a new colour falls like a curtain with a wavy edge. Its shape is in fractions of the bounds around all screens, so it falls across them as one curtain and reaches lower screens later. Tapping any screen opens a hue slider, and the master picks variations of that hue.
+- Tapping any screen also opens the layout: every screen as a small rectangle to drag into place. It's plain HTML, separate from the scene's canvas.
+- The server keeps the positions (top left corners, in CSS pixels, y down) and sends them all on every change, with the bounds around them. The top left of the bounds is the origin, and each screen shows its number and offset from it in the corner.
+- Not built yet: correcting for screens with different pixel densities.
 
 ## Commands
 

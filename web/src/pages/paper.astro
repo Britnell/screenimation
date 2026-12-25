@@ -6,6 +6,7 @@ import Layout from "../layouts/Layout.astro";
 	<canvas id="canvas" data-paper-resize="true"></canvas>
 	<div id="role"></div>
 	<div id="panel" hidden>
+		<div id="layout"></div>
 		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
 	</div>
 
@@ -13,8 +14,8 @@ import Layout from "../layouts/Layout.astro";
 		import paper from "paper";
 		import { io } from "socket.io-client";
 
-		type Color = { hue: number; saturation: number; brightness: number };
-		// Sizes are fractions of the screen: wavelength of its width, amplitude of its height.
+		type Color = { hue: number; saturation: number; lightness: number };
+		// Sizes are fractions of all screens together: wavelength of the width, amplitude of the height.
 		type Wave = { amplitude: number; wavelength: number; phase: number };
 		// One colour falling over the previous one. Every screen works out the current edge from this.
 		type Curtain = {
@@ -23,12 +24,17 @@ import Layout from "../layouts/Layout.astro";
 			to: Color;
 			waves: Wave[]; // added together to shape the bottom edge
 			start: number; // when it starts falling, in server time (ms)
-			fall: number; // time to cover the screen (ms)
+			fall: number; // time to cover all screens (ms)
 			hold: number; // time to stay on the new colour (ms)
 		};
 
+		// Top left corner and size, in CSS pixels of the shared canvas.
+		type Box = { x: number; y: number; width: number; height: number };
+		type Layout = { screens: (Box & { id: string })[]; bounds: Box };
+
 		const role = document.querySelector<HTMLElement>("#role")!;
 		const panel = document.querySelector<HTMLElement>("#panel")!;
+		const layoutMap = document.querySelector<HTMLElement>("#layout")!;
 		const slider = document.querySelector<HTMLInputElement>("#hue")!;
 		const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 		paper.setup(canvas);
@@ -39,6 +45,7 @@ import Layout from "../layouts/Layout.astro";
 		const socket = io(`http://${location.hostname}:3000/paper`);
 		let curtain: Curtain | null = null;
 		let hue = 0; // chosen with the slider, on any screen
+		let master: string | undefined;
 		let isMaster = false;
 
 		// Clocks differ between devices, so everyone uses the server's.
@@ -59,10 +66,14 @@ import Layout from "../layouts/Layout.astro";
 			}
 		}
 
+		// Lets the server put this screen back in its place after a reload.
+		const tab = sessionStorage.getItem("tab") ?? Math.random().toString(36).slice(2);
+		sessionStorage.setItem("tab", tab);
+
 		function register() {
 			// Hidden pages stop animating, so they can't be the master.
 			if (!socket.connected || clockOffset === null || document.hidden) return;
-			socket.emit("register", { width: window.innerWidth, height: window.innerHeight });
+			socket.emit("register", { width: window.innerWidth, height: window.innerHeight, tab });
 		}
 
 		async function join() {
@@ -84,10 +95,10 @@ import Layout from "../layouts/Layout.astro";
 
 		// Sent whenever a screen joins, leaves or changes size, as that can change the master.
 		socket.on("state", (state: { master?: string; curtain: Curtain | null; hue: number }) => {
-			isMaster = state.master === socket.id;
+			master = state.master;
+			isMaster = master === socket.id;
 			curtain = state.curtain;
 			setHue(state.hue);
-			role.textContent = isMaster ? "master" : "";
 		});
 		socket.on("curtain", (value: Curtain) => (curtain = value));
 		socket.on("hue", setHue);
@@ -101,14 +112,110 @@ import Layout from "../layouts/Layout.astro";
 		slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
 
 		// Tapping the canvas opens or closes the panel.
-		canvas.addEventListener("click", () => (panel.hidden = !panel.hidden));
+		canvas.addEventListener("click", () => {
+			panel.hidden = !panel.hidden;
+			drawLayout();
+		});
+
+		// The layout: every screen as a small rectangle that can be dragged. The server keeps
+		// the positions and sends them to every screen on each change.
+		let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, height: 0 } };
+		let drag: { id: string; pointer: number; grabX: number; grabY: number; x: number; y: number } | null = null;
+		// From the top left of all screens to the top left of this one.
+		let offset: { x: number; y: number } | null = null;
+		let zoom = { scale: 1, x: 0, y: 0 }; // x and y are the point in the middle of the map
+		const boxes = new Map<string, HTMLElement>();
+
+		// Sent right after "state", so the master is already up to date.
+		socket.on("layout", (value: Layout) => {
+			layout = value;
+			// The finger is ahead of the server.
+			const dragged = layout.screens.find(({ id }) => id === drag?.id);
+			if (drag && dragged) Object.assign(dragged, { x: drag.x, y: drag.y });
+
+			const index = layout.screens.findIndex(({ id }) => id === socket.id);
+			if (index === -1) role.textContent = "";
+			else {
+				const { x, y } = layout.screens[index];
+				offset = { x: x - layout.bounds.x, y: y - layout.bounds.y };
+				role.textContent = `${index + 1}: ${Math.round(offset.x)}, ${Math.round(offset.y)}${isMaster ? " (master)" : ""}`;
+			}
+			drawLayout();
+		});
+
+		function drawLayout() {
+			if (panel.hidden) return;
+			const { clientWidth, clientHeight } = layoutMap;
+			const { screens, bounds } = layout;
+			// Fit all screens, with room to drag. Not during a drag, or they'd move under the finger.
+			if (!drag && screens.length) {
+				const fit = Math.min(clientWidth / bounds.width, clientHeight / bounds.height);
+				zoom = { scale: fit * 0.7, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+			}
+			for (const [id, box] of boxes) {
+				if (screens.some((screen) => screen.id === id)) continue;
+				box.remove();
+				boxes.delete(id);
+			}
+			screens.forEach(({ id, x, y, width, height }, index) => {
+				let box = boxes.get(id);
+				if (!box) {
+					box = document.createElement("div");
+					box.dataset.id = id;
+					boxes.set(id, box);
+					layoutMap.append(box);
+				}
+				box.textContent = `${index + 1}${id === master ? " ★" : ""}`;
+				box.className = id === socket.id ? "screen own" : "screen";
+				box.style.width = `${width * zoom.scale}px`;
+				box.style.height = `${height * zoom.scale}px`;
+				box.style.left = `${clientWidth / 2 + (x - zoom.x) * zoom.scale}px`;
+				box.style.top = `${clientHeight / 2 + (y - zoom.y) * zoom.scale}px`;
+			});
+		}
+
+		layoutMap.addEventListener("pointerdown", (event) => {
+			const box = event.target as HTMLElement;
+			const screen = layout.screens.find(({ id }) => id === box.dataset.id);
+			if (drag || !screen) return;
+			box.setPointerCapture(event.pointerId);
+			const { id, x, y } = screen;
+			drag = {
+				id,
+				pointer: event.pointerId,
+				grabX: x - event.clientX / zoom.scale,
+				grabY: y - event.clientY / zoom.scale,
+				x,
+				y,
+			};
+		});
+		layoutMap.addEventListener("pointermove", (event) => {
+			if (event.pointerId !== drag?.pointer) return;
+			drag.x = drag.grabX + event.clientX / zoom.scale;
+			drag.y = drag.grabY + event.clientY / zoom.scale;
+			const { id, x, y } = drag;
+			const screen = layout.screens.find((screen) => screen.id === id);
+			if (screen) Object.assign(screen, { x, y });
+			drawLayout();
+			socket.emit("move", { id, x, y });
+		});
+		// On the document, because that's where it fires if the dragged screen leaves mid-drag.
+		document.addEventListener("lostpointercapture", endDrag);
+		function endDrag(event: PointerEvent) {
+			if (event.pointerId !== drag?.pointer) return;
+			drag = null;
+			drawLayout();
+		}
 
 		const random = (min: number, max: number) => min + Math.random() * (max - min);
 
 		// How far colours vary from the chosen one.
-		const hueRange = 20; // degrees either way
-		const brightnessRange = 0.1;
-		const minHueStep = 12; // between two colours in a row, so the curtain is always visible
+		const hueRange = 15; // degrees either way
+		const middleLightness = 0.5; // 0 is black, 0.5 the pure colour, 1 white
+		const lightnessRange = 0.15; // so from 0.35 to 0.65
+		// Smallest change between two colours in a row, so the curtain is always visible.
+		const minHueStep = 9;
+		const minLightnessStep = 0.1;
 
 		const hueDistance = (a: number, b: number) => {
 			const difference = Math.abs(a - b) % 360;
@@ -119,11 +226,10 @@ import Layout from "../layouts/Layout.astro";
 			let next: number;
 			do next = (hue + random(-hueRange, hueRange) + 360) % 360;
 			while (hueDistance(next, previous.hue) < minHueStep);
-			return {
-				hue: next,
-				saturation: 0.8,
-				brightness: 0.9 + random(-brightnessRange, brightnessRange),
-			};
+			let lightness: number;
+			do lightness = middleLightness + random(-lightnessRange, lightnessRange);
+			while (Math.abs(lightness - previous.lightness) < minLightnessStep);
+			return { hue: next, saturation: random(0.7, 0.9), lightness };
 		}
 
 		// A wavelength well above 1 looks like a diagonal, around 1 like a full wave.
@@ -140,8 +246,9 @@ import Layout from "../layouts/Layout.astro";
 			waves: [randomWave(0.2), randomWave(0.08)],
 			// Slightly in the future, so every screen has it before it starts.
 			start: now + 500,
-			fall: random(1800, 2500),
-			hold: random(3500, 4500),
+			// Longer when screens are below each other, so it falls at the same speed.
+			fall: (random(3500, 4500) * layout.bounds.height) / window.innerHeight,
+			hold: random(1000, 2000),
 		});
 
 		// Master only: choose the next curtain once the current one is done.
@@ -151,7 +258,7 @@ import Layout from "../layouts/Layout.astro";
 				const hold = curtain.hue === hue ? curtain.hold : 0;
 				if (now < curtain.start + curtain.fall + hold) return;
 			}
-			const first = { hue, saturation: 0.8, brightness: 0.9 };
+			const first = { hue, saturation: 0.8, lightness: middleLightness };
 			curtain = nextCurtain(curtain?.to ?? first, now);
 			socket.emit("curtain", curtain);
 		}
@@ -160,30 +267,37 @@ import Layout from "../layouts/Layout.astro";
 			if (clockOffset === null) return;
 			const now = serverTime();
 			if (isMaster) updateCurtain(now);
-			if (!curtain) return;
+			const { bounds } = layout;
+			if (!curtain || !offset || !bounds.width) return;
 
 			const { from, to, waves, start, fall } = curtain;
 			const { width, height } = paper.view.size;
-			background.segments = [[0, 0], [width, 0], [width, height], [0, height]] as any;
+			// Everything below is drawn in shared canvas coordinates. Only the part this screen
+			// looks at is needed.
+			const { x: left, y: top } = offset;
+			const right = left + width;
+			const bottom = top + height;
+			paper.view.center = new paper.Point(left + width / 2, top + height / 2);
+			background.segments = [[left, top], [right, top], [right, bottom], [left, bottom]] as any;
 			background.fillColor = new paper.Color(from);
 
-			// Starts with the whole edge above the screen, ends with all of it below.
+			// Starts with the whole edge above the highest screen, ends with all of it below the lowest.
 			const progress = Math.min(Math.max((now - start) / fall, 0), 1);
 			const reach = waves.reduce((sum, wave) => sum + wave.amplitude, 0);
 			const middle = progress * (1 + 2 * reach) - reach;
 			const steps = 48;
 			const edge = Array.from({ length: steps + 1 }, (_, i) => {
-				const x = i / steps;
+				const x = left + (i / steps) * width;
 				const y = waves.reduce(
 					(sum, { amplitude, wavelength, phase }) =>
-						sum + amplitude * Math.sin((x / wavelength) * Math.PI * 2 + phase),
+						sum + amplitude * Math.sin((x / bounds.width / wavelength) * Math.PI * 2 + phase),
 					middle,
 				);
-				return [x * width, y * height];
+				return [x, y * bounds.height];
 			});
-			// The top sits above the screen, so the shape never crosses itself.
-			const top = -height;
-			curtainPath.segments = [[0, top], ...edge, [width, top]] as any;
+			// The top sits above all screens, so the shape never crosses itself.
+			const curtainTop = -bounds.height;
+			curtainPath.segments = [[left, curtainTop], ...edge, [right, curtainTop]] as any;
 			curtainPath.fillColor = new paper.Color(to);
 		};
 	</script>
@@ -219,10 +333,35 @@ import Layout from "../layouts/Layout.astro";
 		border-radius: 1rem;
 		background: #fff;
 	}
+	#layout {
+		position: relative;
+		width: 80vw;
+		max-width: 40rem;
+		height: 50vh;
+		margin-bottom: 1rem;
+	}
+	#layout .screen {
+		position: absolute;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border: 2px solid #fff;
+		border-radius: 0.3rem;
+		background: #999;
+		color: #fff;
+		font: 1rem sans-serif;
+		cursor: move;
+		touch-action: none;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+	#layout .own {
+		background: #333;
+	}
 	#hue {
 		display: block;
-		width: 16rem;
-		max-width: 75vw;
+		width: 100%;
 		height: 2rem;
 		margin: 0;
 		border-radius: 1rem;
