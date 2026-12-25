@@ -11,7 +11,7 @@ const minBrightnessStep = 0.1;
 
 export const random = (min: number, max: number) => min + Math.random() * (max - min);
 
-function shadeOf(hue: number, shade: number): Color {
+export function shadeOf(hue: number, shade: number): Color {
 	const mix = (from: number, to: number) => from + (to - from) * shade;
 	return {
 		hue: (hue + mix(dark.hueShift, light.hueShift)) % 360,

@@ -17,6 +17,7 @@ import Layout from "../layouts/Layout.astro";
 		<select id="pattern" aria-label="Pattern">
 			<option value="curtain">Curtain</option>
 			<option value="ripples">Ripples</option>
+			<option value="lava">Lava</option>
 		</select>
 		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
 	</div>
@@ -24,10 +25,11 @@ import Layout from "../layouts/Layout.astro";
 	<script>
 		import { play } from "../scripts/paper/canvas";
 		import { curtain } from "../scripts/paper/patterns/curtain";
+		import { lava } from "../scripts/paper/patterns/lava";
 		import { ripples } from "../scripts/paper/patterns/ripples";
 
 		// To add a pattern, also add it to the dropdown above.
-		play([curtain, ripples]);
+		play([curtain, ripples, lava]);
 	</script>
 </Layout>
 
