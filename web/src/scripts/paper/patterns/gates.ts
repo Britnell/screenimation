@@ -5,7 +5,7 @@ import paper from "paper";
 import { baseColor, colorVariation, random, type Color } from "../../color";
 import { background, hue, type Pattern } from "../canvas";
 
-const shapes = ["square", "circle", "arch", "rectangle", "triangle"] as const;
+const shapes = ["square", "semicircle", "arch", "rectangle", "triangle"] as const;
 type Gate = {
 	shape: (typeof shapes)[number];
 	// Fractions of the gate's size.
@@ -20,13 +20,13 @@ type Gates = {
 	gates: Gate[]; // from close to far. The first one already covers every screen
 };
 
-const ratio = 10; // how many times bigger a gate is than the next one, when that one appears
-const interval = 6000; // time between gates (ms), so also the time to grow by the ratio
+const ratio = 6; // how many times bigger a gate is than the next one, when that one appears
+const interval = 4800; // time between gates (ms), so also the time to grow by the ratio
 // How much gates speed up as they get closer. 1 is real perspective, which is very sudden at the end.
 // Higher is more even.
 const evenness = 4;
-const dotSize = 15; // CSS pixels. The same on every screen, so smaller screens are covered earlier
-const appear = 2000; // time to grow from nothing to a dot (ms)
+const dotSize = 18; // CSS pixels. The same on every screen, so smaller screens are covered earlier
+const appear = 1000; // time to grow from nothing to a dot (ms)
 const horizon = 0.75; // where gates appear, as a fraction of the screen height from the top
 // How high the camera is above the ground, as a fraction of the gate's size. Low, so the bottom of a
 // gate hardly moves while the rest towers up. At 0 nothing below the horizon would ever be covered.
@@ -48,6 +48,7 @@ function nextGate(previous: Gate | undefined, start: number): Gate {
 		color: colorVariation(0, previous?.color), // around 0, because the current hue is added when drawing
 		start,
 	};
+	if (shape === "semicircle") gate.height = 0.5;
 	if (shape === "arch") gate.width = random(0.4, 0.6);
 	if (shape === "rectangle") {
 		// Either tall or wide.
@@ -74,11 +75,11 @@ function openingOf({ shape, width, height, lean }: Gate, size: number, x: number
 	const left = x - (width * size) / 2;
 	const right = x + (width * size) / 2;
 	const top = ground - height * size;
-	if (shape === "circle") return new paper.Path.Circle(new paper.Point(x, ground - size / 2), size / 2);
 	if (shape === "triangle") {
 		return new paper.Path({ segments: [[left, ground], [x + lean * size, top], [right, ground]], closed: true });
 	}
-	if (shape === "arch") {
+	// A semicircle is an arch without the straight part.
+	if (shape === "arch" || shape === "semicircle") {
 		const shoulder = top + (right - left) / 2;
 		const path = new paper.Path([new paper.Point(left, ground), new paper.Point(left, shoulder)]);
 		path.arcTo(new paper.Point(x, top), new paper.Point(right, shoulder));
