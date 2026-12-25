@@ -1,0 +1,3 @@
+ideas
+
+- zoom in/out
