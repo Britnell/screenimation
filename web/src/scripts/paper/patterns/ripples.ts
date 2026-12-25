@@ -39,8 +39,8 @@ function nextRipple(now: number): Ripple {
 		y: screen.y + random(0, screen.height),
 		color: Math.random() < 0.5 ? lighter : darker,
 		rings: Math.floor(random(3, maxRings + 1)),
-		width: random(10, 70),
-		gap: random(20, 140),
+		width: random(10, 110), // same range as the gap, so they are even on average but can still differ a lot
+		gap: random(10, 110),
 		speed: random(70, 110),
 		start: now + 500,
 	};
