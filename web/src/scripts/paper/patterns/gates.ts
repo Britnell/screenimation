@@ -20,13 +20,13 @@ type Gates = {
 	gates: Gate[]; // from close to far. The first one already covers every screen
 };
 
-const ratio = 20; // how many times bigger a gate is than the next one, when that one appears
-const interval = 10_000; // time between gates (ms), so also the time to grow by the ratio
+const ratio = 10; // how many times bigger a gate is than the next one, when that one appears
+const interval = 6000; // time between gates (ms), so also the time to grow by the ratio
 // How much gates speed up as they get closer. 1 is real perspective, which is very sudden at the end.
 // Higher is more even.
-const evenness = 3;
-const dotSize = 10; // CSS pixels. The same on every screen, so smaller screens are covered earlier
-const appear = 3000; // time to grow from nothing to a dot (ms)
+const evenness = 4;
+const dotSize = 15; // CSS pixels. The same on every screen, so smaller screens are covered earlier
+const appear = 2000; // time to grow from nothing to a dot (ms)
 const horizon = 0.75; // where gates appear, as a fraction of the screen height from the top
 // How high the camera is above the ground, as a fraction of the gate's size. Low, so the bottom of a
 // gate hardly moves while the rest towers up. At 0 nothing below the horizon would ever be covered.
@@ -65,7 +65,7 @@ function sizeAt({ start }: Gate, now: number) {
 	const age = Math.max(now - start, 0);
 	const grown = Math.min(age / appear, 1);
 	// From 1 (far) to 0 (at the camera). Stops just before 0, where the size would be infinite.
-	const distance = Math.max(1 - age / travel, 0.04);
+	const distance = Math.max(1 - age / travel, 0.1);
 	return (dotSize / distance ** evenness) * grown * grown * (3 - 2 * grown);
 }
 
