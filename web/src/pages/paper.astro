@@ -14,18 +14,23 @@ import Layout from "../layouts/Layout.astro";
 				</svg>
 			</div>
 		</div>
+		<select id="pattern" aria-label="Pattern">
+			<option value="curtain">Curtain</option>
+			<option value="ripples">Ripples</option>
+		</select>
 		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
 	</div>
 
 	<script>
 		import paper from "paper";
 		import { io } from "socket.io-client";
+		import { baseColor, colorVariation, random, type Color } from "../scripts/color";
 
-		type Color = { hue: number; saturation: number; lightness: number };
 		// Sizes are fractions of all screens together: wavelength of the width, amplitude of the height.
 		type Wave = { amplitude: number; wavelength: number; phase: number };
 		// One colour falling over the previous one. Every screen works out the current edge from this.
 		type Curtain = {
+			pattern: "curtain";
 			hue: number; // the chosen hue that the new colour is a variation of
 			from: Color;
 			to: Color;
@@ -34,6 +39,25 @@ import Layout from "../layouts/Layout.astro";
 			fall: number; // time to cover all screens (ms)
 			hold: number; // time to stay on the new colour (ms)
 		};
+
+		// Rings spreading from one point. Sizes are CSS pixels, and the point is in the same
+		// coordinates as the screens, so moving a screen doesn't move the ripple.
+		type Ripple = {
+			x: number;
+			y: number;
+			color: Color; // of all its rings. The hue is relative to the chosen one, so it follows the slider
+			rings: number;
+			width: number; // of each ring
+			gap: number; // between rings
+			speed: number; // pixels per second
+			start: number; // in server time (ms)
+		};
+		type Ripples = {
+			pattern: "ripples";
+			active: Ripple[];
+			next: number; // earliest time for another ripple, in server time (ms)
+		};
+		type Scene = Curtain | Ripples;
 
 		// Top left corner and size, in CSS pixels of the shared canvas.
 		type Box = { x: number; y: number; width: number; height: number };
@@ -44,14 +68,23 @@ import Layout from "../layouts/Layout.astro";
 		const layoutMap = document.querySelector<HTMLElement>("#layout")!;
 		const centerMark = document.querySelector<HTMLElement>("#center")!;
 		const slider = document.querySelector<HTMLInputElement>("#hue")!;
+		const patternSelect = document.querySelector<HTMLSelectElement>("#pattern")!;
 		const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 		paper.setup(canvas);
 
 		const background = new paper.Path({ closed: true });
 		const curtainPath = new paper.Path({ closed: true });
+		const maxRipples = 3; // at the same time, so they don't fill the screens
+		const maxRings = 6;
+		const ringShapes = Array.from(
+			{ length: maxRipples * maxRings },
+			() => new paper.Shape.Circle(new paper.Point(0, 0), 1),
+		);
+		const ringGroup = new paper.Group(ringShapes);
 
 		const socket = io(`http://${location.hostname}:3000/paper`);
-		let curtain: Curtain | null = null;
+		let pattern: Scene["pattern"] = "curtain"; // chosen in the dropdown, on any screen
+		let scene: Scene | null = null; // the current curtain or ripples
 		let hue = 0; // chosen with the slider, on any screen
 		let master: string | undefined;
 		let isMaster = false;
@@ -102,20 +135,31 @@ import Layout from "../layouts/Layout.astro";
 		});
 
 		// Sent whenever a screen joins, leaves or changes size, as that can change the master.
-		socket.on("state", (state: { master?: string; curtain: Curtain | null; hue: number }) => {
+		socket.on("state", (state: { master?: string; pattern: Scene["pattern"]; scene: Scene | null; hue: number }) => {
 			master = state.master;
 			isMaster = master === socket.id;
-			curtain = state.curtain;
+			setPattern(state.pattern);
+			scene = state.scene;
 			setHue(state.hue);
 		});
-		socket.on("curtain", (value: Curtain) => (curtain = value));
+		socket.on("scene", (value: Scene) => (scene = value));
+		socket.on("pattern", (value: Scene["pattern"]) => {
+			setPattern(value);
+			scene = null; // the master chooses a new one on its next frame
+		});
 		socket.on("hue", setHue);
+
+		function setPattern(value: Scene["pattern"]) {
+			pattern = value;
+			patternSelect.value = value;
+		}
 
 		function setHue(value: number) {
 			hue = value;
 			slider.value = String(value);
 		}
 
+		patternSelect.addEventListener("change", () => socket.emit("pattern", patternSelect.value));
 		// Sent when the slider is released. The server sends it back to every screen, this one too.
 		slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
 
@@ -226,31 +270,6 @@ import Layout from "../layouts/Layout.astro";
 			drawLayout();
 		}
 
-		const random = (min: number, max: number) => min + Math.random() * (max - min);
-
-		// How far colours vary from the chosen one.
-		const hueRange = 15; // degrees either way
-		const middleLightness = 0.5; // 0 is black, 0.5 the pure colour, 1 white
-		const lightnessRange = 0.15; // so from 0.35 to 0.65
-		// Smallest change between two colours in a row, so the curtain is always visible.
-		const minHueStep = 9;
-		const minLightnessStep = 0.1;
-
-		const hueDistance = (a: number, b: number) => {
-			const difference = Math.abs(a - b) % 360;
-			return Math.min(difference, 360 - difference);
-		};
-
-		function nextColor(previous: Color): Color {
-			let next: number;
-			do next = (hue + random(-hueRange, hueRange) + 360) % 360;
-			while (hueDistance(next, previous.hue) < minHueStep);
-			let lightness: number;
-			do lightness = middleLightness + random(-lightnessRange, lightnessRange);
-			while (Math.abs(lightness - previous.lightness) < minLightnessStep);
-			return { hue: next, saturation: random(0.7, 0.9), lightness };
-		}
-
 		// A wavelength well above 1 looks like a diagonal, around 1 like a full wave.
 		const randomWave = (maxAmplitude: number): Wave => ({
 			amplitude: random(maxAmplitude / 3, maxAmplitude),
@@ -259,9 +278,10 @@ import Layout from "../layouts/Layout.astro";
 		});
 
 		const nextCurtain = (from: Color, now: number): Curtain => ({
+			pattern: "curtain",
 			hue,
 			from,
-			to: nextColor(from),
+			to: colorVariation(hue, from),
 			waves: [randomWave(0.2), randomWave(0.08)],
 			// Slightly in the future, so every screen has it before it starts.
 			start: now + 500,
@@ -270,36 +290,88 @@ import Layout from "../layouts/Layout.astro";
 			hold: random(1000, 2000),
 		});
 
+		function nextRipple(now: number): Ripple {
+			// On one of the screens, so it never starts unseen in a gap between them.
+			const screen = layout.screens[Math.floor(Math.random() * layout.screens.length)];
+			return {
+				x: screen.x + random(0, screen.width),
+				y: screen.y + random(0, screen.height),
+				color: colorVariation(0), // around 0, because the current hue is added when drawing
+				rings: Math.floor(random(3, maxRings + 1)),
+				width: random(10, 70),
+				gap: random(20, 140),
+				speed: random(70, 110),
+				start: now + 500,
+			};
+		}
+
+		// From a point to the furthest corner of any screen, plus a bit extra. Anything that
+		// spreads from the point is out of sight beyond this.
+		function reachFrom({ x, y }: { x: number; y: number }) {
+			const distances = layout.screens.map((screen) =>
+				Math.hypot(
+					Math.max(Math.abs(x - screen.x), Math.abs(x - screen.x - screen.width)),
+					Math.max(Math.abs(y - screen.y), Math.abs(y - screen.y - screen.height)),
+				),
+			);
+			return Math.max(...distances) + 20;
+		}
+
+		// When the last ring has passed the furthest corner, in server time.
+		function rippleEnd(ripple: Ripple) {
+			const distance = reachFrom(ripple) + ripple.rings * (ripple.width + ripple.gap);
+			return ripple.start + (distance / ripple.speed) * 1000;
+		}
+
 		// Master only: choose the next curtain once the current one is done.
 		// A newly chosen hue skips the hold, so it shows up quickly.
 		function updateCurtain(now: number) {
-			if (curtain) {
-				const hold = curtain.hue === hue ? curtain.hold : 0;
-				if (now < curtain.start + curtain.fall + hold) return;
+			const current = scene?.pattern === "curtain" ? scene : null;
+			if (current) {
+				const hold = current.hue === hue ? current.hold : 0;
+				if (now < current.start + current.fall + hold) return;
 			}
-			const first = { hue, saturation: 0.8, lightness: middleLightness };
-			curtain = nextCurtain(curtain?.to ?? first, now);
-			socket.emit("curtain", curtain);
+			scene = nextCurtain(current?.to ?? baseColor(hue), now);
+			socket.emit("scene", scene);
+		}
+
+		// Master only: add a ripple every few seconds. At the maximum, wait for one to leave.
+		function updateRipples(now: number) {
+			const current = scene?.pattern === "ripples" ? scene : null;
+			if (current && now < current.next) return;
+			const active = current?.active.filter((ripple) => now < rippleEnd(ripple)) ?? [];
+			if (active.length >= maxRipples) return;
+			scene = { pattern: "ripples", active: [...active, nextRipple(now)], next: now + random(3000, 9000) };
+			socket.emit("scene", scene);
 		}
 
 		paper.view.onFrame = () => {
 			if (clockOffset === null) return;
 			const now = serverTime();
-			if (isMaster) updateCurtain(now);
-			const { bounds } = layout;
-			if (!curtain || !offset || !bounds.width) return;
+			if (isMaster && layout.screens.length) {
+				if (pattern === "ripples") updateRipples(now);
+				else updateCurtain(now);
+			}
+			if (!scene || !offset || !layout.bounds.width) return;
 
-			const { from, to, waves, start, fall } = curtain;
 			const { width, height } = paper.view.size;
-			// Everything below is drawn in shared canvas coordinates. Only the part this screen
+			// Everything is drawn in shared canvas coordinates. Only the part this screen
 			// looks at is needed.
 			const { x: left, y: top } = offset;
 			const right = left + width;
 			const bottom = top + height;
 			paper.view.center = new paper.Point(left + width / 2, top + height / 2);
 			background.segments = [[left, top], [right, top], [right, bottom], [left, bottom]] as any;
-			background.fillColor = new paper.Color(from);
 
+			curtainPath.visible = scene.pattern === "curtain";
+			ringGroup.visible = scene.pattern === "ripples";
+			if (scene.pattern === "curtain") drawCurtain(scene, now, left, width);
+			else drawRipples(scene, now);
+		};
+
+		function drawCurtain({ from, to, waves, start, fall }: Curtain, now: number, left: number, width: number) {
+			const { bounds } = layout;
+			background.fillColor = new paper.Color(from);
 			// Starts with the whole edge above the highest screen, ends with all of it below the lowest.
 			const progress = Math.min(Math.max((now - start) / fall, 0), 1);
 			const reach = waves.reduce((sum, wave) => sum + wave.amplitude, 0);
@@ -316,9 +388,32 @@ import Layout from "../layouts/Layout.astro";
 			});
 			// The top sits above all screens, so the shape never crosses itself.
 			const curtainTop = -bounds.height;
-			curtainPath.segments = [[left, curtainTop], ...edge, [right, curtainTop]] as any;
+			curtainPath.segments = [[left, curtainTop], ...edge, [left + width, curtainTop]] as any;
 			curtainPath.fillColor = new paper.Color(to);
-		};
+		}
+
+		function drawRipples({ active }: Ripples, now: number) {
+			const { bounds } = layout;
+			background.fillColor = new paper.Color(baseColor(hue));
+			ringShapes.forEach((shape, index) => {
+				const ripple = active[Math.floor(index / maxRings)];
+				const ring = index % maxRings;
+				shape.visible = false;
+				if (!ripple || ring >= ripple.rings) return;
+				// Each ring starts as a dot, once the one before it and the gap have moved out.
+				const spread = ((now - ripple.start) / 1000) * ripple.speed;
+				const outer = spread - ring * (ripple.width + ripple.gap);
+				if (outer <= 0) return;
+				const inner = Math.max(outer - ripple.width, 0);
+				const color = new paper.Color({ ...ripple.color, hue: (hue + ripple.color.hue) % 360 });
+				shape.visible = true;
+				shape.position = new paper.Point(ripple.x - bounds.x, ripple.y - bounds.y);
+				shape.radius = (outer + inner) / 2;
+				shape.strokeWidth = outer - inner;
+				shape.strokeColor = color;
+				shape.fillColor = inner ? null : color;
+			});
+		}
 	</script>
 </Layout>
 
@@ -403,6 +498,13 @@ import Layout from "../layouts/Layout.astro";
 	#center circle {
 		fill: #f33;
 		stroke: #fff;
+	}
+	#pattern {
+		display: block;
+		width: 100%;
+		height: 2.5rem;
+		margin-bottom: 1rem;
+		font: 1rem sans-serif;
 	}
 	#hue {
 		display: block;

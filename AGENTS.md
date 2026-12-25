@@ -17,13 +17,15 @@ Goal: one big imagined canvas, with each phone showing its own cutout. Drawn wit
 
 - The big canvas is only a coordinate system. Never create a canvas that size: each phone's canvas is as big as its own screen, and the view is offset by the phone's position.
 - Every phone runs the same scene code. The server only shares small state (screen sizes, positions), never images.
-- Screens register their size in the `/paper` namespace. The server makes the largest one the master, and picks again whenever a screen joins, leaves or resizes.
-- Only the master makes random choices. It sends them when they happen (the next colour curtain: colours, wave shape, timing), not every frame. The server keeps the latest version for new screens and the next master.
+- Screens register their size in the `/paper` namespace. The server makes the largest one the master, and picks again whenever a screen joins, leaves or resizes, or when the master stops sending.
+- Only the master makes random choices. It sends them when they happen (the next curtain or ripple: colours, shape, timing), not every frame. The server keeps the latest version for new screens and the next master.
 - Every screen works out what to draw from those choices and the server's time, not from the previous frame, so slow phones don't drift.
-- Current scene: a test pattern where a new colour falls like a curtain with a wavy edge. Its shape is in fractions of the bounds around all screens, so it falls across them as one curtain and reaches lower screens later. Tapping any screen opens a hue slider, and the master picks variations of that hue.
+- Tapping any screen opens a dropdown to change the pattern and a hue slider. All colours are variations of that hue, from `web/src/scripts/color.ts`.
+- Curtain pattern: a new colour falls like a curtain with a wavy edge. Its shape is in fractions of the bounds around all screens, so it falls across them as one curtain and reaches lower screens later.
+- Ripples pattern: every few seconds a new ripple of 3 to 6 rings spreads slowly from a random point. Each ripple gets its own random colour, shared by all its rings. At most `maxRipples` are active, then a new one waits until one has left. Sizes and position are in CSS pixels, in the same coordinates as the screens. A ripple ends when its last ring passes the furthest corner of any screen (`reachFrom`, reusable for other radial patterns).
 - Tapping any screen also opens the layout: every screen as a small rectangle to drag into place. It's plain HTML, separate from the scene's canvas.
 - The server keeps the positions (top left corners, in CSS pixels, y down) and sends them all on every change, with the bounds around them. The top left of the bounds is the origin, and each screen shows its number and offset from it in the corner.
-- Separate from the origin, there's a centre point for radial animations, dragged in the layout like the screens. The server sends it with the layout as `center`, in the same coordinates as the screens, so subtract the corner of the bounds. It's in the middle of all screens until someone moves it. The curtain doesn't use it.
+- Separate from the origin, there's a centre point for radial animations, dragged in the layout like the screens. The server sends it with the layout as `center`, in the same coordinates as the screens, so subtract the corner of the bounds. It's in the middle of all screens until someone moves it. No pattern uses it yet.
 - Not built yet: correcting for screens with different pixel densities.
 
 ## Commands
