@@ -34,6 +34,9 @@ const paper = io.of("/paper");
 const screens = new Map<string, Screen>();
 // Where each browser tab was last placed, so reloading or locking a phone keeps its place.
 const savedPositions = new Map<string, Position>();
+// The point that radial animations are drawn around, separate from the origin.
+// In the middle of all screens until someone moves it.
+let center: Position | null = null;
 // The master chooses each colour curtain. The server only keeps the latest version,
 // for screens that join later and for the next master.
 let curtain: unknown = null;
@@ -63,7 +66,9 @@ function nextPosition(): Position {
 // to get its own offset, so moving one screen never rewrites the others.
 function sendLayout() {
   const list = [...screens].map(([id, screen]) => ({ id, ...screen }));
-  paper.emit("layout", { screens: list, bounds: getBounds() });
+  const bounds = getBounds();
+  const middle = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  paper.emit("layout", { screens: list, bounds, center: center ?? middle });
 }
 
 // The largest screen is the master, because it's probably the fastest device.
@@ -93,11 +98,12 @@ paper.on("connection", (socket) => {
     updateMaster();
   });
 
-  // Any screen can move any other one.
+  // Any screen can move any other one, or the centre point.
   socket.on("move", ({ id, x, y }: Position & { id: string }) => {
     const screen = screens.get(id);
-    if (!screen) return;
-    screens.set(id, { ...screen, x, y });
+    if (id === "center") center = { x, y };
+    else if (screen) screens.set(id, { ...screen, x, y });
+    else return;
     sendLayout();
   });
 

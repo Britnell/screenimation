@@ -23,6 +23,7 @@ Goal: one big imagined canvas, with each phone showing its own cutout. Drawn wit
 - Current scene: a test pattern where a new colour falls like a curtain with a wavy edge. Its shape is in fractions of the bounds around all screens, so it falls across them as one curtain and reaches lower screens later. Tapping any screen opens a hue slider, and the master picks variations of that hue.
 - Tapping any screen also opens the layout: every screen as a small rectangle to drag into place. It's plain HTML, separate from the scene's canvas.
 - The server keeps the positions (top left corners, in CSS pixels, y down) and sends them all on every change, with the bounds around them. The top left of the bounds is the origin, and each screen shows its number and offset from it in the corner.
+- Separate from the origin, there's a centre point for radial animations, dragged in the layout like the screens. The server sends it with the layout as `center`, in the same coordinates as the screens, so subtract the corner of the bounds. It's in the middle of all screens until someone moves it. The curtain doesn't use it.
 - Not built yet: correcting for screens with different pixel densities.
 
 ## Commands

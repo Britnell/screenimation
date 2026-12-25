@@ -6,7 +6,14 @@ import Layout from "../layouts/Layout.astro";
 	<canvas id="canvas" data-paper-resize="true"></canvas>
 	<div id="role"></div>
 	<div id="panel" hidden>
-		<div id="layout"></div>
+		<div id="layout">
+			<div id="center" data-id="center">
+				<svg viewBox="-40 -40 80 80">
+					<path d="M-34 0H34M0 -34V34M-28 -5L-34 0L-28 5M28 -5L34 0L28 5M-5 -28L0 -34L5 -28M-5 28L0 34L5 28" />
+					<circle r="8" />
+				</svg>
+			</div>
+		</div>
 		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
 	</div>
 
@@ -30,11 +37,12 @@ import Layout from "../layouts/Layout.astro";
 
 		// Top left corner and size, in CSS pixels of the shared canvas.
 		type Box = { x: number; y: number; width: number; height: number };
-		type Layout = { screens: (Box & { id: string })[]; bounds: Box };
+		type Layout = { screens: (Box & { id: string })[]; bounds: Box; center: { x: number; y: number } };
 
 		const role = document.querySelector<HTMLElement>("#role")!;
 		const panel = document.querySelector<HTMLElement>("#panel")!;
 		const layoutMap = document.querySelector<HTMLElement>("#layout")!;
+		const centerMark = document.querySelector<HTMLElement>("#center")!;
 		const slider = document.querySelector<HTMLInputElement>("#hue")!;
 		const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 		paper.setup(canvas);
@@ -119,18 +127,22 @@ import Layout from "../layouts/Layout.astro";
 
 		// The layout: every screen as a small rectangle that can be dragged. The server keeps
 		// the positions and sends them to every screen on each change.
-		let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, height: 0 } };
+		let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, height: 0 }, center: { x: 0, y: 0 } };
 		let drag: { id: string; pointer: number; grabX: number; grabY: number; x: number; y: number } | null = null;
 		// From the top left of all screens to the top left of this one.
 		let offset: { x: number; y: number } | null = null;
 		let zoom = { scale: 1, x: 0, y: 0 }; // x and y are the point in the middle of the map
 		const boxes = new Map<string, HTMLElement>();
 
+		// What can be dragged: a screen or the centre point.
+		const findItem = (id?: string) =>
+			id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id);
+
 		// Sent right after "state", so the master is already up to date.
 		socket.on("layout", (value: Layout) => {
 			layout = value;
 			// The finger is ahead of the server.
-			const dragged = layout.screens.find(({ id }) => id === drag?.id);
+			const dragged = findItem(drag?.id);
 			if (drag && dragged) Object.assign(dragged, { x: drag.x, y: drag.y });
 
 			const index = layout.screens.findIndex(({ id }) => id === socket.id);
@@ -146,12 +158,18 @@ import Layout from "../layouts/Layout.astro";
 		function drawLayout() {
 			if (panel.hidden) return;
 			const { clientWidth, clientHeight } = layoutMap;
-			const { screens, bounds } = layout;
-			// Fit all screens, with room to drag. Not during a drag, or they'd move under the finger.
+			const { screens, bounds, center } = layout;
+			// Fit all screens and the centre point, with room to drag. Not during a drag, or they'd move under the finger.
 			if (!drag && screens.length) {
-				const fit = Math.min(clientWidth / bounds.width, clientHeight / bounds.height);
-				zoom = { scale: fit * 0.7, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+				const left = Math.min(bounds.x, center.x);
+				const top = Math.min(bounds.y, center.y);
+				const right = Math.max(bounds.x + bounds.width, center.x);
+				const bottom = Math.max(bounds.y + bounds.height, center.y);
+				const fit = Math.min(clientWidth / (right - left), clientHeight / (bottom - top));
+				zoom = { scale: fit * 0.7, x: (left + right) / 2, y: (top + bottom) / 2 };
 			}
+			centerMark.style.left = `${clientWidth / 2 + (center.x - zoom.x) * zoom.scale}px`;
+			centerMark.style.top = `${clientHeight / 2 + (center.y - zoom.y) * zoom.scale}px`;
 			for (const [id, box] of boxes) {
 				if (screens.some((screen) => screen.id === id)) continue;
 				box.remove();
@@ -176,10 +194,11 @@ import Layout from "../layouts/Layout.astro";
 
 		layoutMap.addEventListener("pointerdown", (event) => {
 			const box = event.target as HTMLElement;
-			const screen = layout.screens.find(({ id }) => id === box.dataset.id);
-			if (drag || !screen) return;
+			const id = box.dataset.id;
+			const item = findItem(id);
+			if (drag || !id || !item) return;
 			box.setPointerCapture(event.pointerId);
-			const { id, x, y } = screen;
+			const { x, y } = item;
 			drag = {
 				id,
 				pointer: event.pointerId,
@@ -194,8 +213,8 @@ import Layout from "../layouts/Layout.astro";
 			drag.x = drag.grabX + event.clientX / zoom.scale;
 			drag.y = drag.grabY + event.clientY / zoom.scale;
 			const { id, x, y } = drag;
-			const screen = layout.screens.find((screen) => screen.id === id);
-			if (screen) Object.assign(screen, { x, y });
+			const item = findItem(id);
+			if (item) Object.assign(item, { x, y });
 			drawLayout();
 			socket.emit("move", { id, x, y });
 		});
@@ -358,6 +377,32 @@ import Layout from "../layouts/Layout.astro";
 	}
 	#layout .own {
 		background: #333;
+	}
+	/* The part you can grab. The arrows reach outside it, but let taps through to the screens. */
+	#center {
+		position: absolute;
+		z-index: 1;
+		width: 2rem;
+		height: 2rem;
+		margin: -1rem 0 0 -1rem;
+		border-radius: 50%;
+		cursor: move;
+		touch-action: none;
+	}
+	#center svg {
+		position: absolute;
+		top: -1.5rem;
+		left: -1.5rem;
+		width: 5rem;
+		height: 5rem;
+		fill: none;
+		stroke: #f33;
+		stroke-width: 2;
+		pointer-events: none;
+	}
+	#center circle {
+		fill: #f33;
+		stroke: #fff;
 	}
 	#hue {
 		display: block;
