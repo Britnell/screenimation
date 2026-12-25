@@ -16,6 +16,8 @@ pnpm workspace, TypeScript, runs only on the local network.
 Goal: one big imagined canvas, with each phone showing its own cutout. Drawn with Paper.js.
 
 - The big canvas is only a coordinate system. Never create a canvas that size: each phone's canvas is as big as its own screen, and the view is offset by the phone's position.
+- `web/src/scripts/paper/canvas.ts` has everything shared: server connection, master, clock, layout and offsets, and the frame loop. `web/src/pages/paper.astro` only has the markup and styles.
+- Each pattern is its own file in `web/src/scripts/paper/patterns/`: `next` makes the random choices (master only) and `draw` draws them. To add one, pass it to `play` and add it to the dropdown, both in `paper.astro`.
 - Every phone runs the same scene code. The server only shares small state (screen sizes, positions), never images.
 - Screens register their size in the `/paper` namespace. The server makes the largest one the master, and picks again whenever a screen joins, leaves or resizes, or when the master stops sending.
 - Only the master makes random choices. It sends them when they happen (the next curtain or ripple: colours, shape, timing), not every frame. The server keeps the latest version for new screens and the next master.
