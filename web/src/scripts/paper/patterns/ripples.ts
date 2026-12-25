@@ -1,7 +1,8 @@
-// A ripple is one point that sends out rings. It has its own colour, ring width, gap, number of
+// A ripple is one point that sends out rings. It has its own colour (lighter or
+// darker than the background), ring width, gap, number of
 // rings and speed. However many rings it sends out, it counts as one ripple.
 import paper from "paper";
-import { baseColor, colorVariation, random, type Color } from "../../color";
+import { baseColor, lighterAndDarker, random, type Color } from "../../color";
 import { background, hue, layout, reachFrom, type Pattern } from "../canvas";
 
 // Rings spreading from one point. Sizes are CSS pixels, and the point is in the same
@@ -32,10 +33,11 @@ const ringGroup = new paper.Group();
 function nextRipple(now: number): Ripple {
 	// On one of the screens, so it never starts unseen in a gap between them.
 	const screen = layout.screens[Math.floor(Math.random() * layout.screens.length)];
+	const { lighter, darker } = lighterAndDarker(0); // around 0, because the current hue is added when drawing
 	return {
 		x: screen.x + random(0, screen.width),
 		y: screen.y + random(0, screen.height),
-		color: colorVariation(0), // around 0, because the current hue is added when drawing
+		color: Math.random() < 0.5 ? lighter : darker,
 		rings: Math.floor(random(3, maxRings + 1)),
 		width: random(10, 70),
 		gap: random(20, 140),

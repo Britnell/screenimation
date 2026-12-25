@@ -22,6 +22,12 @@ export function shadeOf(hue: number, shade: number): Color {
 
 export const baseColor = (hue: number) => shadeOf(hue, 0.5);
 
+// Two fixed variants of the base colour, for patterns that look better with few colours.
+export const lighterAndDarker = (hue: number) => ({
+	lighter: shadeOf(hue, 0.75),
+	darker: shadeOf(hue, 0.25),
+});
+
 // A random shade of the hue that's clearly darker or lighter than the previous colour.
 export function colorVariation(hue: number, previous = baseColor(hue)): Color {
 	let next: Color;
