@@ -1,4 +1,6 @@
 ---
+// A ripple is one point that sends out rings. It has its own colour, ring width, gap, number of
+// rings and speed. However many rings it sends out, it counts as one ripple.
 import Layout from "../layouts/Layout.astro";
 ---
 
@@ -74,13 +76,12 @@ import Layout from "../layouts/Layout.astro";
 
 		const background = new paper.Path({ closed: true });
 		const curtainPath = new paper.Path({ closed: true });
-		const maxRipples = 3; // at the same time, so they don't fill the screens
+		// At the same time, counting ripples and not their rings. More screens need more ripples,
+		// because each ripple is often only visible on some of them.
+		const maxRipples = () => 2 + layout.screens.length;
 		const maxRings = 6;
-		const ringShapes = Array.from(
-			{ length: maxRipples * maxRings },
-			() => new paper.Shape.Circle(new paper.Point(0, 0), 1),
-		);
-		const ringGroup = new paper.Group(ringShapes);
+		const ringShapes: paper.Shape[] = []; // reused, and added when there are more ripples
+		const ringGroup = new paper.Group();
 
 		const socket = io(`http://${location.hostname}:3000/paper`);
 		let pattern: Scene["pattern"] = "curtain"; // chosen in the dropdown, on any screen
@@ -319,7 +320,9 @@ import Layout from "../layouts/Layout.astro";
 
 		// When the last ring has passed the furthest corner, in server time.
 		function rippleEnd(ripple: Ripple) {
-			const distance = reachFrom(ripple) + ripple.rings * (ripple.width + ripple.gap);
+			// There's a gap between rings, but not after the last one.
+			const length = ripple.rings * ripple.width + (ripple.rings - 1) * ripple.gap;
+			const distance = reachFrom(ripple) + length;
 			return ripple.start + (distance / ripple.speed) * 1000;
 		}
 
@@ -340,7 +343,7 @@ import Layout from "../layouts/Layout.astro";
 			const current = scene?.pattern === "ripples" ? scene : null;
 			if (current && now < current.next) return;
 			const active = current?.active.filter((ripple) => now < rippleEnd(ripple)) ?? [];
-			if (active.length >= maxRipples) return;
+			if (active.length >= maxRipples()) return;
 			scene = { pattern: "ripples", active: [...active, nextRipple(now)], next: now + random(3000, 9000) };
 			socket.emit("scene", scene);
 		}
@@ -395,6 +398,11 @@ import Layout from "../layouts/Layout.astro";
 		function drawRipples({ active }: Ripples, now: number) {
 			const { bounds } = layout;
 			background.fillColor = new paper.Color(baseColor(hue));
+			while (ringShapes.length < active.length * maxRings) {
+				const shape = new paper.Shape.Circle(new paper.Point(0, 0), 1);
+				ringShapes.push(shape);
+				ringGroup.addChild(shape);
+			}
 			ringShapes.forEach((shape, index) => {
 				const ripple = active[Math.floor(index / maxRings)];
 				const ring = index % maxRings;
