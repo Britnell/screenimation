@@ -25,10 +25,12 @@ type Arms = {
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
 
-// How many arms fit along the longer side of the screen. The shorter side gets as many as fill it at the
-// same spacing. Odd, so the outer ones aren't cut in half by the edge.
-const armsAlongLongSide = 5;
-// Fractions of the spacing between arms, so the grid looks the same at any size.
+// Between arms, in CSS pixels. Fixed up to the size of a phone. On larger screens it grows, but slower than
+// the screen, so those mostly show more arms instead of bigger ones.
+const minSpacing = 130;
+const phoneLength = 800; // the longer side of the screen
+const growth = 0.5; // 0 never grows, 1 grows as fast as the screen
+// Fractions of the spacing, so arms keep their proportions at any size.
 const segmentCount = 3; // add one to get another joint
 const segmentLength = 0.5; // the same for all, so an arm still looks the same after flipping
 const thickness = 0.18;
@@ -71,6 +73,11 @@ const nextMove = (joint: number, from: number, now: number): Move => ({
 	start: now + random(pause.min, pause.max),
 	duration: random(duration.min, duration.max),
 });
+
+function spacingFor({ width, height }: Box) {
+	const extraLength = Math.max(width, height) / phoneLength - 1; // 1 is twice as long as a phone
+	return minSpacing * (1 + growth * Math.max(extraLength, 0));
+}
 
 const nextToss = (now: number) => now + random(tossInterval.min, tossInterval.max);
 
@@ -178,7 +185,7 @@ export const arms: Pattern<Arms> = {
 		const color = new paper.Color(lighter);
 		const angles = moves.map((move) => angleAt(move, now));
 		// Follows from the view, so the grid adapts when the screen changes size.
-		const spacing = Math.max(view.width, view.height) / armsAlongLongSide;
+		const spacing = spacingFor(view);
 		armGroup.removeChildren();
 		armGroup.addChildren(gridOf(view, spacing, offset).map((base) => armOf(base, angles, spacing, color)));
 	},
