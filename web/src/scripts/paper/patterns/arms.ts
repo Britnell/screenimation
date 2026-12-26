@@ -1,5 +1,6 @@
 // A grid of mechanical arms that fills the screen. Each arm is a chain of segments that can turn all the way
 // round at every joint. Every joint moves and pauses in its own time, but all arms do the same.
+// Now and then they flip: the tip stays where it is and becomes the base, and the old base comes loose.
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
 import { lighterAndDarker, random } from "../../color";
@@ -14,22 +15,30 @@ type Move = {
 	start: number; // in server time (ms). Until then the joint pauses
 	duration: number; // ms
 };
+// How far bases are from their place in the grid, in spacings. Changes with every flip.
+type Offset = { x: number; y: number };
 type Arms = {
 	pattern: "arms";
+	base: Offset;
 	moves: Move[]; // the current one of each joint, starting at the base. The same for every arm
+	flipping: boolean; // waiting for every joint to come to rest, to flip then
+	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
 
 // How many arms fit along the longer side of the screen. The shorter side gets as many as fill it at the
 // same spacing. Odd, so the outer ones aren't cut in half by the edge.
 const armsAlongLongSide = 5;
 // Fractions of the spacing between arms, so the grid looks the same at any size.
-const segmentLengths = [0.5, 0.5, 0.5]; // from the base to the tip. Add one to get another joint
+const segmentCount = 3; // add one to get another joint
+const segmentLength = 0.5; // the same for all, so an arm still looks the same after flipping
 const thickness = 0.18;
-const reach = segmentLengths.reduce((sum, length) => sum + length, thickness / 2); // of a straight arm
+const reach = segmentCount * segmentLength + thickness / 2; // of a straight arm
 
 // Random for every move (ms). The shortest pause also gives every screen time to receive the move.
 const pause = { min: 500, max: 4000 };
 const duration = { min: 2000, max: 9000 };
+const tossInterval = { min: 4000, max: 10_000 }; // between coin tosses for flipping
+const flipChance = 0.5; // at every toss
 // Where joints can stop: every multiple of 45, 60 and 90 degrees.
 const stops = Array.from({ length: 360 }, (_, angle) => angle).filter((angle) => angle % 45 === 0 || angle % 60 === 0);
 const foldChance = 0.4; // how often a joint folds its segment back onto the one before it
@@ -63,6 +72,8 @@ const nextMove = (joint: number, from: number, now: number): Move => ({
 	duration: random(duration.min, duration.max),
 });
 
+const nextToss = (now: number) => now + random(tossInterval.min, tossInterval.max);
+
 const isDone = ({ start, duration }: Move, now: number) => now >= start + duration;
 
 // Starts and stops gently. Goes from 0 to 1, like its input.
@@ -73,52 +84,94 @@ function angleAt({ from, to, start, duration }: Move, now: number) {
 	return from + (to - from) * ease(progress);
 }
 
-// Positions along one side of the screen, evenly spread around its middle, with one exactly there.
-// Includes arms that start outside the screen but can reach into it.
-function positionsAlong(start: number, length: number, spacing: number) {
-	const middle = start + length / 2;
-	const perSide = Math.floor(length / 2 / spacing + reach);
-	return Array.from({ length: perSide * 2 + 1 }, (_, i) => middle + (i - perSide) * spacing);
-}
-
-// The base of every arm.
-function gridOf({ x, y, width, height }: Box, spacing: number) {
-	const columns = positionsAlong(x, width, spacing);
-	return positionsAlong(y, height, spacing).flatMap((row) => columns.map((column) => new paper.Point(column, row)));
-}
-
-// The angles are those of each joint.
-function armOf(base: paper.Point, angles: number[], spacing: number, color: paper.Color) {
+// Where the segments start and end: the base, every joint and the tip.
+function pointsOf(base: paper.Point, angles: number[], spacing: number) {
 	const points = [base];
 	let direction = -90; // up, as Paper.js measures angles from the right
 	angles.forEach((angle, i) => {
 		direction += angle;
-		const segment = new paper.Point({ length: segmentLengths[i] * spacing, angle: direction });
-		points.push(points[i].add(segment));
+		points.push(points[i].add(new paper.Point({ length: segmentLength * spacing, angle: direction })));
 	});
-	return new paper.Path({
-		segments: points,
+	return points;
+}
+
+// Lets every joint finish its move, but cancels moves that haven't started. Those about to start
+// still go ahead, because other screens may not hear about it in time.
+const prepareFlip = (scene: Arms, now: number): Arms => ({
+	...scene,
+	flipping: true,
+	moves: scene.moves.map((move) =>
+		move.start > now + pause.min ? { from: move.from, to: move.from, start: now, duration: 1 } : move,
+	),
+});
+
+// Describes the same arm from its other end. Only once every joint is at rest, so nothing jumps.
+function flip({ base, moves }: Arms, now: number): Arms {
+	const angles = moves.map((move) => move.to);
+	const tip = pointsOf(new paper.Point(base.x, base.y), angles, 1).at(-1)!;
+	// The last segment is now the first, and points the other way. The other joints bend the other way.
+	const baseAngle = angles.reduce((sum, angle) => sum + angle, 180);
+	const flipped = [baseAngle, ...angles.slice(1).reverse().map((angle) => -angle)];
+	return {
+		pattern: "arms",
+		base: { x: tip.x, y: tip.y },
+		moves: flipped.map((angle, joint) => nextMove(joint, angle, now)),
+		flipping: false,
+		nextToss: nextToss(now),
+	};
+}
+
+// Positions along one side of the screen, evenly spread. At offset 0, one is exactly in the middle.
+// Includes arms that start outside the screen but can reach into it. The grid has no end, so it
+// still fills the screen however far flips have moved it.
+function positionsAlong(start: number, length: number, spacing: number, offset: number) {
+	const middle = start + length / 2;
+	const furthest = length / 2 / spacing + reach;
+	const first = Math.ceil(-furthest - offset);
+	const last = Math.floor(furthest - offset);
+	return Array.from({ length: last - first + 1 }, (_, i) => middle + (first + i + offset) * spacing);
+}
+
+// The base of every arm.
+function gridOf({ x, y, width, height }: Box, spacing: number, offset: Offset) {
+	const columns = positionsAlong(x, width, spacing, offset.x);
+	const rows = positionsAlong(y, height, spacing, offset.y);
+	return rows.flatMap((row) => columns.map((column) => new paper.Point(column, row)));
+}
+
+const armOf = (base: paper.Point, angles: number[], spacing: number, color: paper.Color) =>
+	new paper.Path({
+		segments: pointsOf(base, angles, spacing),
 		strokeColor: color,
 		strokeWidth: thickness * spacing,
 		strokeCap: "round",
 		strokeJoin: "round",
 	});
-}
 
 export const arms: Pattern<Arms> = {
 	name: "arms",
 	items: armGroup,
 
-	// Each joint gets its next move as soon as its current one is done. The others carry on.
 	next(current, now) {
-		// Starts straight up.
-		if (!current) return { pattern: "arms", moves: segmentLengths.map((_, joint) => nextMove(joint, 0, now)) };
-		if (!current.moves.some((move) => isDone(move, now))) return null;
-		const moves = current.moves.map((move, joint) => (isDone(move, now) ? nextMove(joint, move.to, now) : move));
-		return { pattern: "arms", moves };
+		if (!current) {
+			// Starts straight up, in the middle.
+			const moves = Array.from({ length: segmentCount }, (_, joint) => nextMove(joint, 0, now));
+			return { pattern: "arms", base: { x: 0, y: 0 }, moves, flipping: false, nextToss: nextToss(now) };
+		}
+		const { moves, flipping } = current;
+		if (flipping) return moves.every((move) => isDone(move, now)) ? flip(current, now) : null;
+		if (now >= current.nextToss) {
+			return Math.random() < flipChance ? prepareFlip(current, now) : { ...current, nextToss: nextToss(now) };
+		}
+		// Each joint gets its next move as soon as its current one is done. The others carry on.
+		if (!moves.some((move) => isDone(move, now))) return null;
+		return {
+			...current,
+			moves: moves.map((move, joint) => (isDone(move, now) ? nextMove(joint, move.to, now) : move)),
+		};
 	},
 
-	draw({ moves }, now, view) {
+	draw({ base: offset, moves }, now, view) {
 		const { lighter, darker } = lighterAndDarker(hue);
 		background.fillColor = new paper.Color(darker);
 
@@ -127,6 +180,6 @@ export const arms: Pattern<Arms> = {
 		// Follows from the view, so the grid adapts when the screen changes size.
 		const spacing = Math.max(view.width, view.height) / armsAlongLongSide;
 		armGroup.removeChildren();
-		armGroup.addChildren(gridOf(view, spacing).map((base) => armOf(base, angles, spacing, color)));
+		armGroup.addChildren(gridOf(view, spacing, offset).map((base) => armOf(base, angles, spacing, color)));
 	},
 };
