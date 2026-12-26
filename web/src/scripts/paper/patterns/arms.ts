@@ -66,6 +66,8 @@ const longWayChance = 0.25; // how often a joint takes the long way round
 // How tilt and skew change, for x and y separately.
 type DriftOptions = {
 	size: { min: number; max: number }; // to either side
+	smallBias?: number; // 1 makes every size as likely, 2 (squared) or more makes small ones more likely
+	keepSide?: boolean; // only changes between positive and negative after stopping at 0
 	levelChance: number; // how often it goes to 0, or stays there, instead of to a random size
 	speed: number; // change per ms, on average. Larger changes take longer
 	pause: { min: number; max: number }; // between changes (ms). Also gives every screen time to receive the next one
@@ -79,8 +81,10 @@ const tilting: DriftOptions = {
 const skewing: DriftOptions = {
 	// In spacings per row or column, which is the tangent of the angle. The most is 30 degrees, to match the arms.
 	size: { min: 0.05, max: Math.tan(Math.PI / 6) },
-	levelChance: 0.7,
-	speed: 0.000018, // from straight to 30 degrees takes about 32 seconds
+	smallBias: 2,
+	keepSide: true,
+	levelChance: 0.2,
+	speed: 0.000009, // from straight to 30 degrees takes about 64 seconds
 	pause: { min: 6000, max: 8000 },
 };
 
@@ -131,8 +135,11 @@ function firstMoves(angles: number[], now: number, hurriedJoint?: number) {
 }
 
 // From any value to any other, or to 0. For x or y of the tilt or skew.
-function nextDrift(from: number, now: number, { size, levelChance, speed, pause }: DriftOptions): Move {
-	const target = random(size.min, size.max) * (Math.random() < 0.5 ? -1 : 1);
+function nextDrift(from: number, now: number, options: DriftOptions): Move {
+	const { size, smallBias = 1, keepSide, levelChance, speed, pause } = options;
+	const randomSide = Math.random() < 0.5 ? -1 : 1;
+	const side = keepSide && from !== 0 ? Math.sign(from) : randomSide;
+	const target = side * (size.min + (size.max - size.min) * Math.random() ** smallBias);
 	const to = Math.random() < levelChance ? 0 : target;
 	const duration = Math.max(Math.abs(to - from) / speed, 1); // not 0 when staying level, as it's divided by
 	return { from, to, start: now + random(pause.min, pause.max), duration };
