@@ -3,152 +3,169 @@ import Layout from "../layouts/Layout.astro";
 ---
 
 <Layout title="Paper">
-	<canvas id="canvas" data-paper-resize="true"></canvas>
-	<div id="role"></div>
-	<div id="panel" hidden>
-		<div id="layout">
-			<div id="center" data-id="center">
-				<svg viewBox="-40 -40 80 80">
-					<path d="M-34 0H34M0 -34V34M-28 -5L-34 0L-28 5M28 -5L34 0L28 5M-5 -28L0 -34L5 -28M-5 28L0 34L5 28" />
-					<circle r="8" />
-				</svg>
-			</div>
-		</div>
-		<select id="pattern" aria-label="Pattern">
-			<option value="curtain">Curtain</option>
-			<option value="ripples">Ripples</option>
-			<option value="lava">Lava</option>
-			<option value="gates">Gates</option>
-			<option value="arms">Arms</option>
-		</select>
-		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
-		<input id="grid-size" type="range" min="150" max="500" step="10" aria-label="Grid size" hidden />
-	</div>
+    <canvas id="canvas" data-paper-resize="true"></canvas>
+    <div id="role"></div>
+    <div id="panel" hidden>
+        <div id="layout">
+            <div id="center" data-id="center">
+                <svg viewBox="-40 -40 80 80">
+                    <path d="M-34 0H34M0 -34V34M-28 -5L-34 0L-28 5M28 -5L34 0L28 5M-5 -28L0 -34L5 -28M-5 28L0 34L5 28" />
+                    <circle r="8" />
+                </svg>
+            </div>
+        </div>
+        <select id="pattern" aria-label="Pattern">
+            <option value="curtain">Curtain</option>
+            <option value="ripples">Ripples</option>
+            <option value="lava">Lava</option>
+            <option value="gates">Gates</option>
+            <option value="arms">Arms</option>
+        </select>
+        <input id="hue" type="range" min="0" max="359" aria-label="Hue" />
+        <input
+            id="grid-size"
+            type="range"
+            min="100"
+            max="400"
+            step="10"
+            aria-label="Grid size"
+            hidden
+        />
+    </div>
 
-	<script>
-		import { play } from "../scripts/paper/canvas";
-		import { arms } from "../scripts/paper/patterns/arms";
-		import { curtain } from "../scripts/paper/patterns/curtain";
-		import { gates } from "../scripts/paper/patterns/gates";
-		import { lava } from "../scripts/paper/patterns/lava";
-		import { ripples } from "../scripts/paper/patterns/ripples";
+    <script>
+        import { play } from "../scripts/paper/canvas";
+        import { arms } from "../scripts/paper/patterns/arms";
+        import { curtain } from "../scripts/paper/patterns/curtain";
+        import { gates } from "../scripts/paper/patterns/gates";
+        import { lava } from "../scripts/paper/patterns/lava";
+        import { ripples } from "../scripts/paper/patterns/ripples";
 
-		// To add a pattern, also add it to the dropdown above.
-		play([curtain, ripples, lava, gates, arms]);
-	</script>
+        // To add a pattern, also add it to the dropdown above.
+        play([curtain, ripples, lava, gates, arms]);
+    </script>
 </Layout>
 
 <style is:global>
-	body {
-		margin: 0;
-		overflow: hidden;
-		background: #000;
-	}
-	#canvas {
-		display: block;
-		width: 100vw;
-		height: 100vh;
-		/* iOS Safari only fires taps on elements that look clickable. */
-		cursor: pointer;
-	}
-	#role {
-		position: fixed;
-		top: 0.5rem;
-		left: 0.5rem;
-		color: #fff;
-		font: 0.8rem sans-serif;
-		pointer-events: none;
-	}
-	#panel {
-		position: fixed;
-		top: 50%;
-		left: 50%;
-		transform: translate(-50%, -50%);
-		padding: 1rem;
-		border-radius: 1rem;
-		background: #fff;
-	}
-	#layout {
-		position: relative;
-		width: 80vw;
-		max-width: 40rem;
-		height: 50vh;
-		margin-bottom: 1rem;
-	}
-	#layout .screen {
-		position: absolute;
-		box-sizing: border-box;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border: 2px solid #fff;
-		border-radius: 0.3rem;
-		background: #999;
-		color: #fff;
-		font: 1rem sans-serif;
-		cursor: move;
-		touch-action: none;
-		-webkit-user-select: none;
-		user-select: none;
-	}
-	#layout .own {
-		background: #333;
-	}
-	/* The part you can grab. The arrows reach outside it, but let taps through to the screens. */
-	#center {
-		position: absolute;
-		z-index: 1;
-		width: 2rem;
-		height: 2rem;
-		margin: -1rem 0 0 -1rem;
-		border-radius: 50%;
-		cursor: move;
-		touch-action: none;
-	}
-	#center svg {
-		position: absolute;
-		top: -1.5rem;
-		left: -1.5rem;
-		width: 5rem;
-		height: 5rem;
-		fill: none;
-		stroke: #f33;
-		stroke-width: 2;
-		pointer-events: none;
-	}
-	#center circle {
-		fill: #f33;
-		stroke: #fff;
-	}
-	#pattern {
-		display: block;
-		width: 100%;
-		height: 2.5rem;
-		margin-bottom: 1rem;
-		font: 1rem sans-serif;
-	}
-	#hue {
-		display: block;
-		width: 100%;
-		height: 2rem;
-		margin: 0;
-		border-radius: 1rem;
-		-webkit-appearance: none;
-		appearance: none;
-		background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
-	}
-	#grid-size:not([hidden]) {
-		display: block;
-		width: 100%;
-		height: 2rem;
-		margin: 1rem 0 0;
-	}
-	#hue::-webkit-slider-thumb {
-		-webkit-appearance: none;
-		width: 2rem;
-		height: 2rem;
-		border: 3px solid #fff;
-		border-radius: 50%;
-		background: #333;
-	}
+    body {
+        margin: 0;
+        overflow: hidden;
+        background: #000;
+    }
+    #canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        /* iOS Safari only fires taps on elements that look clickable. */
+        cursor: pointer;
+    }
+    #role {
+        position: fixed;
+        top: 0.5rem;
+        left: 0.5rem;
+        color: #fff;
+        font: 0.8rem sans-serif;
+        pointer-events: none;
+    }
+    #panel {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        padding: 1rem;
+        border-radius: 1rem;
+        background: #fff;
+    }
+    #layout {
+        position: relative;
+        width: 80vw;
+        max-width: 40rem;
+        height: 50vh;
+        margin-bottom: 1rem;
+    }
+    #layout .screen {
+        position: absolute;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid #fff;
+        border-radius: 0.3rem;
+        background: #999;
+        color: #fff;
+        font: 1rem sans-serif;
+        cursor: move;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+    #layout .own {
+        background: #333;
+    }
+    /* The part you can grab. The arrows reach outside it, but let taps through to the screens. */
+    #center {
+        position: absolute;
+        z-index: 1;
+        width: 2rem;
+        height: 2rem;
+        margin: -1rem 0 0 -1rem;
+        border-radius: 50%;
+        cursor: move;
+        touch-action: none;
+    }
+    #center svg {
+        position: absolute;
+        top: -1.5rem;
+        left: -1.5rem;
+        width: 5rem;
+        height: 5rem;
+        fill: none;
+        stroke: #f33;
+        stroke-width: 2;
+        pointer-events: none;
+    }
+    #center circle {
+        fill: #f33;
+        stroke: #fff;
+    }
+    #pattern {
+        display: block;
+        width: 100%;
+        height: 2.5rem;
+        margin-bottom: 1rem;
+        font: 1rem sans-serif;
+    }
+    #hue {
+        display: block;
+        width: 100%;
+        height: 2rem;
+        margin: 0;
+        border-radius: 1rem;
+        -webkit-appearance: none;
+        appearance: none;
+        background: linear-gradient(
+            to right,
+            #f00,
+            #ff0,
+            #0f0,
+            #0ff,
+            #00f,
+            #f0f,
+            #f00
+        );
+    }
+    #grid-size:not([hidden]) {
+        display: block;
+        width: 100%;
+        height: 2rem;
+        margin: 1rem 0 0;
+    }
+    #hue::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 2rem;
+        height: 2rem;
+        border: 3px solid #fff;
+        border-radius: 50%;
+        background: #333;
+    }
 </style>

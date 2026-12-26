@@ -1,39 +1,35 @@
 // A grid of mechanical arms that fills the screen. Each arm is a chain of segments that can turn all the way
 // round at every joint. Every joint moves and pauses in its own time, but all arms do the same.
-// Sometimes the grid tilts in time: arms run later and later towards one side, then all get back in sync.
+// The grid slowly tilts in time: arms run later towards one side. Across and down each drift between being
+// level, with arms in sync, and random tilts.
 // Now and then they flip: the tip stays where it is and becomes the base, and the old base comes loose.
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
 import { lighterAndDarker, random } from "../../color";
 import { background, gridSize, hue, type Box, type Pattern } from "../canvas";
 
-// One joint turning from one angle to another. Angles are in degrees clockwise, relative to the
+// One gradual change from one value to another, such as a joint turning. Angles are in degrees clockwise, relative to the
 // segment before it: 0 is straight on and 180 is folded back. For the base, 0 is up.
 // They can go past 360, for turning further round.
 type Move = {
 	from: number;
 	to: number;
-	start: number; // in server time (ms). Until then the joint pauses
+	start: number; // in server time (ms). Until then it pauses
 	duration: number; // ms
 };
 // How far bases are from their place in the grid, in spacings. Changes with every flip.
 type Offset = { x: number; y: number };
-// One time of tilting and getting level again. Arms only ever run late, as moves aren't known in advance.
-type Tilt = {
-	// How late the last arms are (ms). Positive is towards the right or bottom edge, negative towards the left
-	// or top, and 0 is not at all. Arms at the opposite edge are on time.
-	x: number;
-	y: number;
-	start: number; // when it starts to tilt, in server time (ms)
-	end: number; // when it starts to get level again
-};
+// How late the last arms are (ms). Positive is towards the right or bottom edge, negative towards the left or
+// top, and 0 is level. Arms at the opposite edge are on time. Arms only ever run late, as moves aren't known
+// in advance.
+type Tilt = { x: number; y: number };
 type Arms = {
 	pattern: "arms";
 	base: Offset;
 	// For each joint, starting at the base: its moves in order, from what the latest arm still has to do up to
 	// what comes next. The same for every arm.
 	moves: Move[][];
-	tilt: Tilt;
+	tilt: { x: Move; y: Move }; // the current or next change of each, independent of each other
 	flipping: boolean; // waiting for every joint to come to rest, to flip then
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
@@ -54,31 +50,40 @@ const tossInterval = { min: 4000, max: 10_000 }; // between coin tosses for flip
 const flipChance = 0.5; // at every toss
 // Where joints can stop: every multiple of 45, 60 and 90 degrees.
 const stops = Array.from({ length: 360 }, (_, angle) => angle).filter((angle) => angle % 45 === 0 || angle % 60 === 0);
-const foldChance = 0.4; // how often a joint folds its segment back onto the one before it
+const foldWeight = 2; // how many times as likely a joint folds its segment back onto the one before it
+// Joints more often stop at angles from the same family as another joint, which looks more symmetrical.
+const families = [45, 60]; // every multiple, except 0 and 180, as those are in both
+const matchWeight = 2; // how many times as likely as other angles
 const longWayChance = 0.25; // how often a joint takes the long way round
 
-// How late the last arms are when tilted (ms).
-// Keep the maximum well below tiltDuration, or arms move backwards while it tilts.
+// How late the last arms are when tilted (ms), for x and y separately. They add up in one corner.
 const tiltSize = { min: 600, max: 1600 };
-const tiltDuration = 6000; // of tilting, and of getting level again (ms)
-// How long it stays level, with all arms the same, and how long tilted (ms). Being level also gives every
-// screen time to receive the next tilt.
-const levelPause = { min: 5000, max: 20_000 };
-const tiltPause = { min: 2000, max: 8000 };
-// For x and y separately. At 0.5, a quarter each is only x, only y, both, and neither, which stays level.
-const tiltChance = 0.5;
+const levelChance = 0.4; // how often x or y goes to level, or stays there, instead of to a random tilt
+// How much later the last arms get per ms, on average over a change. Larger changes take longer.
+// Keep well below 0.3, or arms can move backwards while x and y both change.
+const tiltSpeed = 0.15;
+// Between changes (ms). Also gives every screen time to receive the next one.
+const tiltPause = { min: 4000, max: 12_000 };
 
 const armGroup = new paper.Group();
 
 // The same direction, from 0 up to 360.
 const normalize = (angle: number) => ((angle % 360) + 360) % 360;
 
-// Always a different direction than the current one.
-function randomStop(joint: number, current: number) {
-	// The base has no segment before it to fold onto.
-	if (joint > 0 && current !== 180 && Math.random() < foldChance) return 180;
+const inFamily = (angle: number, family: number) => angle % family === 0 && angle % 180 !== 0;
+
+// Always a different direction than the current one. Targets are where all joints are heading, or resting.
+function randomStop(joint: number, targets: number[]) {
+	const current = normalize(targets[joint]);
 	const options = stops.filter((angle) => angle !== current);
-	return options[Math.floor(Math.random() * options.length)];
+	const others = targets.filter((_, i) => i !== joint);
+	const matching = families.filter((family) => others.some((angle) => inFamily(angle, family)));
+	const weights = options.map((angle) => {
+		if (angle === 180 && joint > 0) return foldWeight; // the base has no segment before it to fold onto
+		return matching.some((family) => inFamily(angle, family)) ? matchWeight : 1;
+	});
+	let pick = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
+	return options.find((_, i) => (pick -= weights[i]) < 0)!;
 }
 
 // The same direction as the target, but counted on from the current angle.
@@ -89,29 +94,34 @@ function turnTowards(from: number, target: number) {
 	return from + (Math.random() < longWayChance ? long : short);
 }
 
-const nextMove = (joint: number, from: number, now: number, wait = pause): Move => ({
-	from,
-	to: turnTowards(from, randomStop(joint, normalize(from))),
+const nextMove = (joint: number, targets: number[], now: number, wait = pause): Move => ({
+	from: targets[joint],
+	to: turnTowards(targets[joint], randomStop(joint, targets)),
 	start: now + random(wait.min, wait.max),
 	duration: random(duration.min, duration.max),
 });
 
-function nextTilt(now: number): Tilt {
-	const alongX = Math.random() < tiltChance;
-	const alongY = Math.random() < tiltChance;
-	// Both add up in one corner, so each gets half.
-	const share = alongX && alongY ? 0.5 : 1;
-	const size = () => random(tiltSize.min, tiltSize.max) * share * (Math.random() < 0.5 ? -1 : 1);
-	const start = now + random(levelPause.min, levelPause.max);
-	const end = start + tiltDuration + random(tiltPause.min, tiltPause.max);
-	return { x: alongX ? size() : 0, y: alongY ? size() : 0, start, end };
+// Sets off every joint from rest. Each takes into account where the ones before it are going.
+function firstMoves(angles: number[], now: number, hurriedJoint?: number) {
+	const targets = [...angles];
+	return angles.map((_, joint) => {
+		const move = nextMove(joint, targets, now, joint === hurriedJoint ? flipPause : pause);
+		targets[joint] = move.to;
+		return [move];
+	});
 }
 
-// How far it is tilted, from 0 for level to 1.
-const tiltedAt = ({ start, end }: Tilt, now: number) =>
-	ease((now - start) / tiltDuration) - ease((now - end) / tiltDuration);
+// From any tilt to any other, or to level. For x or y.
+function nextTilt(from: number, now: number): Move {
+	const size = random(tiltSize.min, tiltSize.max) * (Math.random() < 0.5 ? -1 : 1);
+	const to = Math.random() < levelChance ? 0 : size;
+	const duration = Math.max(Math.abs(to - from) / tiltSpeed, 1); // not 0 when staying level, as it's divided by
+	return { from, to, start: now + random(tiltPause.min, tiltPause.max), duration };
+}
 
-// How late an arm is when fully tilted (ms).
+const tiltAt = ({ tilt }: Arms, now: number): Tilt => ({ x: valueAt(tilt.x, now), y: valueAt(tilt.y, now) });
+
+// How late an arm is (ms).
 function lagAt({ x, y }: paper.Point, tilt: Tilt, view: Box) {
 	const along = (size: number, position: number) => {
 		const across = clamp(position); // arms outside the screen are as late as those at the edge
@@ -137,11 +147,13 @@ const angleAt = (moves: Move[], time: number) =>
 	valueAt(moves.reduce((current, move) => (move.start <= time ? move : current)), time);
 
 // Adds the next move as soon as the last one is done, and drops those that even the latest arm is done with.
-function continueMoves(moves: Move[], joint: number, now: number) {
+function continueMoves(allMoves: Move[][], joint: number, now: number) {
+	const moves = allMoves[joint];
 	const last = moves.at(-1)!;
 	if (endOf(last) > now) return moves;
-	const all = [...moves, nextMove(joint, last.to, now)];
-	return all.filter((_, i) => i === all.length - 1 || all[i + 1].start > now - tiltSize.max);
+	const targets = allMoves.map((queue) => queue.at(-1)!.to);
+	const all = [...moves, nextMove(joint, targets, now)];
+	return all.filter((_, i) => i === all.length - 1 || all[i + 1].start > now - 2 * tiltSize.max);
 }
 
 // Where the segments start and end: the base, every joint and the tip.
@@ -155,22 +167,14 @@ function pointsOf(base: paper.Point, angles: number[], spacing: number) {
 	return points;
 }
 
-// Flips only happen while the grid is level. All arms then come to rest at the same time, so none has to
-// wait for the others. Not just before a tilt, because other screens may not hear in time that it's postponed.
-const canFlip = ({ tilt }: Arms, now: number) => tilt.start > now + pause.min;
-
 // Lets every joint finish its move, but cancels moves that haven't started. Those about to start
 // still go ahead, because other screens may not hear about it in time. So does a joint's only move.
-// The next tilt waits for the flip.
 function prepareFlip(scene: Arms, now: number): Arms {
 	const moves = scene.moves.map((queue) => queue.filter((move, i) => i === 0 || move.start <= now + pause.min));
-	const atRest = Math.max(...moves.map((queue) => endOf(queue.at(-1)!)));
-	const { tilt } = scene;
-	const delay = Math.max(atRest - tilt.start, 0);
-	return { ...scene, flipping: true, moves, tilt: { ...tilt, start: tilt.start + delay, end: tilt.end + delay } };
+	return { ...scene, flipping: true, moves };
 }
 
-// Describes the same arm from its other end. Only once every joint is at rest, so nothing jumps.
+// Describes the same arm from its other end. Only once every joint of every arm is at rest, so nothing jumps.
 // One random joint sets off almost immediately, and the others follow in their own time.
 function flip({ base, moves, tilt }: Arms, now: number): Arms {
 	const angles = moves.map((queue) => queue.at(-1)!.to);
@@ -182,7 +186,7 @@ function flip({ base, moves, tilt }: Arms, now: number): Arms {
 	return {
 		pattern: "arms",
 		base: { x: tip.x, y: tip.y },
-		moves: flipped.map((angle, joint) => [nextMove(joint, angle, now, joint === firstJoint ? flipPause : pause)]),
+		moves: firstMoves(flipped, now, firstJoint),
 		tilt,
 		flipping: false,
 		nextToss: nextToss(now),
@@ -223,41 +227,44 @@ export const arms: Pattern<Arms> = {
 	next(current, now) {
 		if (!current) {
 			// Starts folded up in the middle, so it looks like one short arm pointing up.
-			const moves = Array.from({ length: segmentCount }, (_, joint) => [
-				nextMove(joint, joint === 0 ? 0 : 180, now),
-			]);
+			const folded = Array.from({ length: segmentCount }, (_, joint) => (joint === 0 ? 0 : 180));
 			return {
 				pattern: "arms",
 				base: { x: 0, y: 0 },
-				moves,
-				tilt: nextTilt(now),
+				moves: firstMoves(folded, now),
+				tilt: { x: nextTilt(0, now), y: nextTilt(0, now) },
 				flipping: false,
 				nextToss: nextToss(now),
 			};
 		}
-		if (now >= current.tilt.end + tiltDuration) return { ...current, tilt: nextTilt(now) };
+		const { x, y } = current.tilt;
+		if (now >= endOf(x)) return { ...current, tilt: { x: nextTilt(x.to, now), y } };
+		if (now >= endOf(y)) return { ...current, tilt: { x, y: nextTilt(y.to, now) } };
 		if (current.flipping) {
-			const allAtRest = current.moves.every((queue) => endOf(queue.at(-1)!) <= now);
+			const { x, y } = tiltAt(current, now);
+			const latest = now - Math.abs(x) - Math.abs(y); // the time that the latest arm is at
+			const allAtRest = current.moves.every((queue) => endOf(queue.at(-1)!) <= latest);
 			return allAtRest ? flip(current, now) : null;
 		}
-		if (now >= current.nextToss && canFlip(current, now)) {
+		if (now >= current.nextToss) {
 			return Math.random() < flipChance ? prepareFlip(current, now) : { ...current, nextToss: nextToss(now) };
 		}
 		// Each joint continues in its own time. The others carry on.
-		const moves = current.moves.map((queue, joint) => continueMoves(queue, joint, now));
+		const moves = current.moves.map((_, joint) => continueMoves(current.moves, joint, now));
 		return moves.some((queue, joint) => queue !== current.moves[joint]) ? { ...current, moves } : null;
 	},
 
-	draw({ base: offset, moves, tilt }, now, view) {
+	draw(scene, now, view) {
+		const { base: offset, moves } = scene;
 		const { lighter, darker } = lighterAndDarker(hue);
 		background.fillColor = new paper.Color(darker);
 
 		const color = new paper.Color(lighter);
-		const tilted = tiltedAt(tilt, now);
+		const tilt = tiltAt(scene, now);
 		armGroup.removeChildren();
 		armGroup.addChildren(
 			gridOf(view, gridSize, offset).map((base) => {
-				const time = now - tilted * lagAt(base, tilt, view);
+				const time = now - lagAt(base, tilt, view);
 				return armOf(base, moves.map((queue) => angleAt(queue, time)), gridSize, color);
 			}),
 		);
