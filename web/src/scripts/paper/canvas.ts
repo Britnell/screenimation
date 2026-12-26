@@ -4,7 +4,7 @@ import paper from "paper";
 import { io } from "socket.io-client";
 
 // Top left corner and size, in CSS pixels of the shared canvas.
-type Box = { x: number; y: number; width: number; height: number };
+export type Box = { x: number; y: number; width: number; height: number };
 type Layout = { screens: (Box & { id: string })[]; bounds: Box; center: { x: number; y: number } };
 
 // The random choices of a pattern, shared with every screen. Each pattern adds its own.
