@@ -66,15 +66,15 @@ const longWayChance = 0.25; // how often a joint takes the long way round
 // How tilt and skew change, for x and y separately.
 type DriftOptions = {
 	size: { min: number; max: number }; // to either side
-	smallBias?: number; // 1 makes every size as likely, 2 (squared) or more makes small ones more likely
-	keepSide?: boolean; // only changes between positive and negative after stopping at 0
+	smallBias: number; // 1 makes every size as likely, 2 (squared) or more makes small ones more likely
 	levelChance: number; // how often it goes to 0, or stays there, instead of to a random size
 	speed: number; // change per ms, on average. Larger changes take longer
 	pause: { min: number; max: number }; // between changes (ms). Also gives every screen time to receive the next one
 };
 const tilting: DriftOptions = {
-	size: { min: 600, max: 1600 }, // how late the last arms are (ms). x and y add up in one corner
-	levelChance: 0.4,
+	size: { min: 100, max: 1600 }, // how late the last arms are (ms). x and y add up in one corner
+	smallBias: 2,
+	levelChance: 0.2,
 	speed: 0.15, // keep well below 0.3, or arms can move backwards while x and y both change
 	pause: { min: 4000, max: 6000 },
 };
@@ -82,7 +82,6 @@ const skewing: DriftOptions = {
 	// In spacings per row or column, which is the tangent of the angle. The most is 30 degrees, to match the arms.
 	size: { min: 0.05, max: Math.tan(Math.PI / 6) },
 	smallBias: 2,
-	keepSide: true,
 	levelChance: 0.2,
 	speed: 0.000009, // from straight to 30 degrees takes about 64 seconds
 	pause: { min: 6000, max: 8000 },
@@ -135,10 +134,9 @@ function firstMoves(angles: number[], now: number, hurriedJoint?: number) {
 }
 
 // From any value to any other, or to 0. For x or y of the tilt or skew.
-function nextDrift(from: number, now: number, options: DriftOptions): Move {
-	const { size, smallBias = 1, keepSide, levelChance, speed, pause } = options;
+function nextDrift(from: number, now: number, { size, smallBias, levelChance, speed, pause }: DriftOptions): Move {
 	const randomSide = Math.random() < 0.5 ? -1 : 1;
-	const side = keepSide && from !== 0 ? Math.sign(from) : randomSide;
+	const side = Math.sign(from) || randomSide; // only changes sides after stopping at 0, to avoid big swings
 	const target = side * (size.min + (size.max - size.min) * Math.random() ** smallBias);
 	const to = Math.random() < levelChance ? 0 : target;
 	const duration = Math.max(Math.abs(to - from) / speed, 1); // not 0 when staying level, as it's divided by
