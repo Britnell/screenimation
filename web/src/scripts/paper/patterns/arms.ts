@@ -2,6 +2,7 @@
 // round at every joint. Every joint moves and pauses in its own time, but all arms do the same.
 // The grid slowly tilts in time: arms run later towards one side. Across and down each drift between being
 // level, with arms in sync, and random tilts.
+// Even slower and less often, the grid itself skews: rows and columns turn diagonal, around the arm in the middle.
 // Now and then they flip: the tip stays where it is and becomes the base, and the old base comes loose.
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
@@ -17,19 +18,25 @@ type Move = {
 	start: number; // in server time (ms). Until then it pauses
 	duration: number; // ms
 };
-// How far bases are from their place in the grid, in spacings. Changes with every flip.
+// How far the base of the middle arm is from the middle of the screen, in spacings. Changes with every flip.
 type Offset = { x: number; y: number };
 // How late the last arms are (ms). Positive is towards the right or bottom edge, negative towards the left or
 // top, and 0 is level. Arms at the opposite edge are on time. Arms only ever run late, as moves aren't known
 // in advance.
 type Tilt = { x: number; y: number };
+// How far each row is shifted sideways from the one above it (x), and each column down from the one to its left (y),
+// in spacings. 0 is a straight grid.
+type Skew = { x: number; y: number };
+// The current or next change of x and y, independent of each other.
+type Drift = { x: Move; y: Move };
 type Arms = {
 	pattern: "arms";
 	base: Offset;
 	// For each joint, starting at the base: its moves in order, from what the latest arm still has to do up to
 	// what comes next. The same for every arm.
 	moves: Move[][];
-	tilt: { x: Move; y: Move }; // the current or next change of each, independent of each other
+	tilt: Drift;
+	skew: Drift;
 	flipping: boolean; // waiting for every joint to come to rest, to flip then
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
@@ -56,14 +63,26 @@ const families = [45, 60]; // every multiple, except 0 and 180, as those are in 
 const matchWeight = 2; // how many times as likely as other angles
 const longWayChance = 0.25; // how often a joint takes the long way round
 
-// How late the last arms are when tilted (ms), for x and y separately. They add up in one corner.
-const tiltSize = { min: 600, max: 1600 };
-const levelChance = 0.4; // how often x or y goes to level, or stays there, instead of to a random tilt
-// How much later the last arms get per ms, on average over a change. Larger changes take longer.
-// Keep well below 0.3, or arms can move backwards while x and y both change.
-const tiltSpeed = 0.15;
-// Between changes (ms). Also gives every screen time to receive the next one.
-const tiltPause = { min: 4000, max: 12_000 };
+// How tilt and skew change, for x and y separately.
+type DriftOptions = {
+	size: { min: number; max: number }; // to either side
+	levelChance: number; // how often it goes to 0, or stays there, instead of to a random size
+	speed: number; // change per ms, on average. Larger changes take longer
+	pause: { min: number; max: number }; // between changes (ms). Also gives every screen time to receive the next one
+};
+const tilting: DriftOptions = {
+	size: { min: 600, max: 1600 }, // how late the last arms are (ms). x and y add up in one corner
+	levelChance: 0.4,
+	speed: 0.15, // keep well below 0.3, or arms can move backwards while x and y both change
+	pause: { min: 4000, max: 6000 },
+};
+const skewing: DriftOptions = {
+	// In spacings per row or column, which is the tangent of the angle. The most is 30 degrees, to match the arms.
+	size: { min: 0.05, max: Math.tan(Math.PI / 6) },
+	levelChance: 0.7,
+	speed: 0.000018, // from straight to 30 degrees takes about 32 seconds
+	pause: { min: 6000, max: 8000 },
+};
 
 const armGroup = new paper.Group();
 
@@ -111,15 +130,28 @@ function firstMoves(angles: number[], now: number, hurriedJoint?: number) {
 	});
 }
 
-// From any tilt to any other, or to level. For x or y.
-function nextTilt(from: number, now: number): Move {
-	const size = random(tiltSize.min, tiltSize.max) * (Math.random() < 0.5 ? -1 : 1);
-	const to = Math.random() < levelChance ? 0 : size;
-	const duration = Math.max(Math.abs(to - from) / tiltSpeed, 1); // not 0 when staying level, as it's divided by
-	return { from, to, start: now + random(tiltPause.min, tiltPause.max), duration };
+// From any value to any other, or to 0. For x or y of the tilt or skew.
+function nextDrift(from: number, now: number, { size, levelChance, speed, pause }: DriftOptions): Move {
+	const target = random(size.min, size.max) * (Math.random() < 0.5 ? -1 : 1);
+	const to = Math.random() < levelChance ? 0 : target;
+	const duration = Math.max(Math.abs(to - from) / speed, 1); // not 0 when staying level, as it's divided by
+	return { from, to, start: now + random(pause.min, pause.max), duration };
 }
 
-const tiltAt = ({ tilt }: Arms, now: number): Tilt => ({ x: valueAt(tilt.x, now), y: valueAt(tilt.y, now) });
+const firstDrift = (now: number, options: DriftOptions): Drift => ({
+	x: nextDrift(0, now, options),
+	y: nextDrift(0, now, options),
+});
+
+// Adds the next change of x or y once the last one is done. Otherwise it returns the same object.
+function continueDrift(drift: Drift, now: number, options: DriftOptions): Drift {
+	const { x, y } = drift;
+	if (now >= endOf(x)) return { x: nextDrift(x.to, now, options), y };
+	if (now >= endOf(y)) return { x, y: nextDrift(y.to, now, options) };
+	return drift;
+}
+
+const driftAt = ({ x, y }: Drift, now: number) => ({ x: valueAt(x, now), y: valueAt(y, now) });
 
 // How late an arm is (ms).
 function lagAt({ x, y }: paper.Point, tilt: Tilt, view: Box) {
@@ -153,7 +185,7 @@ function continueMoves(allMoves: Move[][], joint: number, now: number) {
 	if (endOf(last) > now) return moves;
 	const targets = allMoves.map((queue) => queue.at(-1)!.to);
 	const all = [...moves, nextMove(joint, targets, now)];
-	return all.filter((_, i) => i === all.length - 1 || all[i + 1].start > now - 2 * tiltSize.max);
+	return all.filter((_, i) => i === all.length - 1 || all[i + 1].start > now - 2 * tilting.size.max);
 }
 
 // Where the segments start and end: the base, every joint and the tip.
@@ -176,39 +208,51 @@ function prepareFlip(scene: Arms, now: number): Arms {
 
 // Describes the same arm from its other end. Only once every joint of every arm is at rest, so nothing jumps.
 // One random joint sets off almost immediately, and the others follow in their own time.
-function flip({ base, moves, tilt }: Arms, now: number): Arms {
+function flip({ base, moves, tilt, skew }: Arms, now: number): Arms {
 	const angles = moves.map((queue) => queue.at(-1)!.to);
 	const tip = pointsOf(new paper.Point(base.x, base.y), angles, 1).at(-1)!;
 	// The last segment is now the first, and points the other way. The other joints bend the other way.
 	const baseAngle = angles.reduce((sum, angle) => sum + angle, 180);
 	const flipped = [baseAngle, ...angles.slice(1).reverse().map((angle) => -angle)];
+	// The arm that is now nearest to the middle becomes the middle one, which the grid skews around.
+	const middle = placeOf(Math.round(-tip.x), Math.round(-tip.y), { x: tip.x, y: tip.y }, driftAt(skew, now));
 	const firstJoint = Math.floor(Math.random() * flipped.length);
 	return {
 		pattern: "arms",
-		base: { x: tip.x, y: tip.y },
+		base: middle,
 		moves: firstMoves(flipped, now, firstJoint),
 		tilt,
+		skew,
 		flipping: false,
 		nextToss: nextToss(now),
 	};
 }
 
-// Positions along one side of the screen, evenly spread. At offset 0, one is exactly in the middle.
-// Includes arms that start outside the screen but can reach into it. The grid has no end, so it
-// still fills the screen however far flips have moved it.
-function positionsAlong(start: number, length: number, spacing: number, offset: number) {
-	const middle = start + length / 2;
-	const furthest = length / 2 / spacing + reach;
-	const first = Math.ceil(-furthest - offset);
-	const last = Math.floor(furthest - offset);
-	return Array.from({ length: last - first + 1 }, (_, i) => middle + (first + i + offset) * spacing);
-}
+// Where the base of an arm is, in spacings from the middle of the screen. The middle arm is column 0, row 0, so it
+// stays where it is whatever the skew.
+const placeOf = (column: number, row: number, offset: Offset, skew: Skew): Offset => ({
+	x: offset.x + column + row * skew.x,
+	y: offset.y + row + column * skew.y,
+});
 
-// The base of every arm.
-function gridOf({ x, y, width, height }: Box, spacing: number, offset: Offset) {
-	const columns = positionsAlong(x, width, spacing, offset.x);
-	const rows = positionsAlong(y, height, spacing, offset.y);
-	return rows.flatMap((row) => columns.map((column) => new paper.Point(column, row)));
+// The base of every arm. Includes arms that start outside the screen but can reach into it. The grid has no end,
+// so it still fills the screen however far it's skewed.
+function gridOf({ x, y, width, height }: Box, spacing: number, offset: Offset, skew: Skew) {
+	const middle = new paper.Point(x + width / 2, y + height / 2);
+	const furthestX = width / 2 / spacing + reach;
+	const furthestY = height / 2 / spacing + reach;
+	// Skewed columns bring in rows from further up or down.
+	const extra = Math.abs(skew.y) * (furthestX + Math.abs(offset.x));
+	const lastRow = Math.ceil((furthestY + Math.abs(offset.y) + extra) / (1 - Math.abs(skew.x * skew.y)));
+	const bases: paper.Point[] = [];
+	for (let row = -lastRow; row <= lastRow; row++) {
+		const start = offset.x + row * skew.x; // of column 0
+		for (let column = Math.ceil(-furthestX - start); column <= furthestX - start; column++) {
+			const place = placeOf(column, row, offset, skew);
+			if (Math.abs(place.y) <= furthestY) bases.push(middle.add(new paper.Point(place.x, place.y).multiply(spacing)));
+		}
+	}
+	return bases;
 }
 
 const armOf = (base: paper.Point, angles: number[], spacing: number, color: paper.Color) =>
@@ -232,16 +276,17 @@ export const arms: Pattern<Arms> = {
 				pattern: "arms",
 				base: { x: 0, y: 0 },
 				moves: firstMoves(folded, now),
-				tilt: { x: nextTilt(0, now), y: nextTilt(0, now) },
+				tilt: firstDrift(now, tilting),
+				skew: firstDrift(now, skewing),
 				flipping: false,
 				nextToss: nextToss(now),
 			};
 		}
-		const { x, y } = current.tilt;
-		if (now >= endOf(x)) return { ...current, tilt: { x: nextTilt(x.to, now), y } };
-		if (now >= endOf(y)) return { ...current, tilt: { x, y: nextTilt(y.to, now) } };
+		const tilt = continueDrift(current.tilt, now, tilting);
+		const skew = continueDrift(current.skew, now, skewing);
+		if (tilt !== current.tilt || skew !== current.skew) return { ...current, tilt, skew };
 		if (current.flipping) {
-			const { x, y } = tiltAt(current, now);
+			const { x, y } = driftAt(current.tilt, now);
 			const latest = now - Math.abs(x) - Math.abs(y); // the time that the latest arm is at
 			const allAtRest = current.moves.every((queue) => endOf(queue.at(-1)!) <= latest);
 			return allAtRest ? flip(current, now) : null;
@@ -260,10 +305,10 @@ export const arms: Pattern<Arms> = {
 		background.fillColor = new paper.Color(darker);
 
 		const color = new paper.Color(lighter);
-		const tilt = tiltAt(scene, now);
+		const tilt = driftAt(scene.tilt, now);
 		armGroup.removeChildren();
 		armGroup.addChildren(
-			gridOf(view, gridSize, offset).map((base) => {
+			gridOf(view, gridSize, offset, driftAt(scene.skew, now)).map((base) => {
 				const time = now - lagAt(base, tilt, view);
 				return armOf(base, moves.map((queue) => angleAt(queue, time)), gridSize, color);
 			}),
