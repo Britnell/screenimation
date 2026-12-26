@@ -22,6 +22,7 @@ import Layout from "../layouts/Layout.astro";
 			<option value="arms">Arms</option>
 		</select>
 		<input id="hue" type="range" min="0" max="359" aria-label="Hue" />
+		<input id="grid-size" type="range" min="150" max="500" step="10" aria-label="Grid size" hidden />
 	</div>
 
 	<script>
@@ -135,6 +136,12 @@ import Layout from "../layouts/Layout.astro";
 		-webkit-appearance: none;
 		appearance: none;
 		background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+	}
+	#grid-size:not([hidden]) {
+		display: block;
+		width: 100%;
+		height: 2rem;
+		margin: 1rem 0 0;
 	}
 	#hue::-webkit-slider-thumb {
 		-webkit-appearance: none;

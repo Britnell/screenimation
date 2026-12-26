@@ -5,7 +5,7 @@
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
 import { lighterAndDarker, random } from "../../color";
-import { background, hue, type Box, type Pattern } from "../canvas";
+import { background, gridSize, hue, type Box, type Pattern } from "../canvas";
 
 // One joint turning from one angle to another. Angles are in degrees clockwise, relative to the
 // segment before it: 0 is straight on and 180 is folded back. For the base, 0 is up.
@@ -38,12 +38,7 @@ type Arms = {
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
 
-// Between arms, in CSS pixels. Fixed up to the size of a phone. On larger screens it grows, but slower than
-// the screen, so those mostly show more arms instead of bigger ones.
-const minSpacing = 130;
-const phoneLength = 800; // the longer side of the screen
-const growth = 0.5; // 0 never grows, 1 grows as fast as the screen
-// Fractions of the spacing, so arms keep their proportions at any size.
+// Fractions of the grid size, which is the spacing between arms, so changing that zooms in or out.
 const segmentCount = 3; // add one to get another joint
 const segmentLength = 0.5; // the same for all, so an arm still looks the same after flipping
 const thickness = 0.18;
@@ -123,11 +118,6 @@ function lagAt({ x, y }: paper.Point, tilt: Tilt, view: Box) {
 		return Math.abs(size) * (size > 0 ? across : 1 - across);
 	};
 	return along(tilt.x, (x - view.x) / view.width) + along(tilt.y, (y - view.y) / view.height);
-}
-
-function spacingFor({ width, height }: Box) {
-	const extraLength = Math.max(width, height) / phoneLength - 1; // 1 is twice as long as a phone
-	return minSpacing * (1 + growth * Math.max(extraLength, 0));
 }
 
 const nextToss = (now: number) => now + random(tossInterval.min, tossInterval.max);
@@ -264,13 +254,11 @@ export const arms: Pattern<Arms> = {
 
 		const color = new paper.Color(lighter);
 		const tilted = tiltedAt(tilt, now);
-		// Follows from the view, so the grid adapts when the screen changes size.
-		const spacing = spacingFor(view);
 		armGroup.removeChildren();
 		armGroup.addChildren(
-			gridOf(view, spacing, offset).map((base) => {
+			gridOf(view, gridSize, offset).map((base) => {
 				const time = now - tilted * lagAt(base, tilt, view);
-				return armOf(base, moves.map((queue) => angleAt(queue, time)), spacing, color);
+				return armOf(base, moves.map((queue) => angleAt(queue, time)), gridSize, color);
 			}),
 		);
 	},

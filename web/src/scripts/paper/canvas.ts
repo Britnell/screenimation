@@ -24,6 +24,7 @@ const panel = document.querySelector<HTMLElement>("#panel")!;
 const layoutMap = document.querySelector<HTMLElement>("#layout")!;
 const centerMark = document.querySelector<HTMLElement>("#center")!;
 const slider = document.querySelector<HTMLInputElement>("#hue")!;
+const gridSizeSlider = document.querySelector<HTMLInputElement>("#grid-size")!;
 const patternSelect = document.querySelector<HTMLSelectElement>("#pattern")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 paper.setup(canvas);
@@ -34,6 +35,7 @@ const socket = io(`http://${location.hostname}:3000/paper`);
 let pattern = "curtain"; // chosen in the dropdown, on any screen
 let scene: Scene | null = null; // what the current pattern last chose
 export let hue = 0; // chosen with the slider, on any screen
+export let gridSize = 300; // the same, but only for arms. In CSS pixels
 let master: string | undefined;
 let isMaster = false;
 
@@ -83,12 +85,14 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // Sent whenever a screen joins, leaves or changes size, as that can change the master.
-socket.on("state", (state: { master?: string; pattern: string; scene: Scene | null; hue: number }) => {
+type State = { master?: string; pattern: string; scene: Scene | null; hue: number; gridSize: number };
+socket.on("state", (state: State) => {
 	master = state.master;
 	isMaster = master === socket.id;
 	setPattern(state.pattern);
 	scene = state.scene;
 	setHue(state.hue);
+	setGridSize(state.gridSize);
 });
 socket.on("scene", (value: Scene) => (scene = value));
 socket.on("pattern", (value: string) => {
@@ -96,10 +100,12 @@ socket.on("pattern", (value: string) => {
 	scene = null; // the master chooses a new one on its next frame
 });
 socket.on("hue", setHue);
+socket.on("gridSize", setGridSize);
 
 function setPattern(value: string) {
 	pattern = value;
 	patternSelect.value = value;
+	gridSizeSlider.hidden = value !== "arms";
 }
 
 function setHue(value: number) {
@@ -107,9 +113,15 @@ function setHue(value: number) {
 	slider.value = String(value);
 }
 
+function setGridSize(value: number) {
+	gridSize = value;
+	gridSizeSlider.value = String(value);
+}
+
 patternSelect.addEventListener("change", () => socket.emit("pattern", patternSelect.value));
-// Sent when the slider is released. The server sends it back to every screen, this one too.
+// Sent when a slider is released. The server sends it back to every screen, this one too.
 slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
+gridSizeSlider.addEventListener("change", () => socket.emit("gridSize", gridSizeSlider.valueAsNumber));
 
 // Tapping the canvas opens or closes the panel.
 canvas.addEventListener("click", () => {

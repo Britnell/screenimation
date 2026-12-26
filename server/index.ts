@@ -44,6 +44,8 @@ let pattern = "curtain";
 let scene: unknown = null;
 // The hue that all colours are variations of. Any screen can change it.
 let hue = 0;
+// Between arms in the arms animation, in CSS pixels. Any screen can change it.
+let gridSize = 300;
 let master: string | undefined;
 // Screens that were master but sent nothing, like a frozen phone or an outdated page.
 const stalled = new Set<string>();
@@ -87,7 +89,7 @@ function updateMaster() {
     if (!master || area(id) > area(master)) master = id;
   }
   if (!master) scene = null;
-  paper.emit("state", { master, pattern, scene, hue });
+  paper.emit("state", { master, pattern, scene, hue, gridSize });
   sendLayout();
   watchMaster();
   console.log("paper master", master, "screens", Object.fromEntries(screens));
@@ -146,6 +148,11 @@ paper.on("connection", (socket) => {
   socket.on("hue", (value: number) => {
     hue = value;
     paper.emit("hue", hue);
+  });
+
+  socket.on("gridSize", (value: number) => {
+    gridSize = value;
+    paper.emit("gridSize", gridSize);
   });
 
   function leave() {
