@@ -28,9 +28,9 @@ Working notes for the current big task, so work can continue after a context res
 - [x] Offline renderer (below)
 - [x] Server and sync: one `settings` event, saved to disk, shuffle, colour modes, brightness, sleep timer, crossfade
 - [ ] Menu (in progress): patterns with previews, colour, screens, this device
-- [ ] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
-- [ ] Across screens: gears, koi, tracks, metro
-  - All 12 are in the catalog. Small fixes still with subagents: gears (no gear longer than 3 minutes), hilbert (lumpy while folding), stars (too slow)
+- [x] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
+- [x] Across screens: gears, koi, tracks, metro
+  - All 12 are finished, reviewed and in the catalog
 - [ ] Add the new patterns to `catalog.ts`, with preview images
 - [ ] Review everything together, format, build, update `AGENTS.md`
 
