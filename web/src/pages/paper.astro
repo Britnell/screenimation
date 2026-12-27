@@ -21,6 +21,7 @@ import Layout from "../layouts/Layout.astro";
             <option value="gates">Gates</option>
             <option value="arms">Arms</option>
             <option value="maze">Maze</option>
+            <option value="wave">Wave</option>
         </select>
         <input id="hue" type="range" min="0" max="359" aria-label="Hue" />
         <input
@@ -42,9 +43,10 @@ import Layout from "../layouts/Layout.astro";
         import { lava } from "../scripts/paper/patterns/lava";
         import { maze } from "../scripts/paper/patterns/maze";
         import { ripples } from "../scripts/paper/patterns/ripples";
+        import { wave } from "../scripts/paper/patterns/wave";
 
         // To add a pattern, also add it to the dropdown above.
-        play([curtain, ripples, lava, gates, arms, maze]);
+        play([curtain, ripples, lava, gates, arms, maze, wave]);
     </script>
 </Layout>
 
