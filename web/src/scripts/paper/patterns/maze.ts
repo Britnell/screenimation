@@ -60,11 +60,30 @@ const startDistance = 5; // how far from the middle that can be, in tiles across
 
 // Every copy of a tile, including itself.
 const symmetries = {
-	horizontal: ({ x, y }: Place) => [{ x, y }, { x: -x, y }],
-	vertical: ({ x, y }: Place) => [{ x, y }, { x, y: -y }],
-	horizontalAndVertical: ({ x, y }: Place) => [{ x, y }, { x: -x, y }, { x, y: -y }, { x: -x, y: -y }],
-	halfTurn: ({ x, y }: Place) => [{ x, y }, { x: -x, y: -y }],
-	quarterTurn: ({ x, y }: Place) => [{ x, y }, { x: -y, y: x }, { x: -x, y: -y }, { x: y, y: -x }],
+	horizontal: ({ x, y }: Place) => [
+		{ x, y },
+		{ x: -x, y },
+	],
+	vertical: ({ x, y }: Place) => [
+		{ x, y },
+		{ x, y: -y },
+	],
+	horizontalAndVertical: ({ x, y }: Place) => [
+		{ x, y },
+		{ x: -x, y },
+		{ x, y: -y },
+		{ x: -x, y: -y },
+	],
+	halfTurn: ({ x, y }: Place) => [
+		{ x, y },
+		{ x: -x, y: -y },
+	],
+	quarterTurn: ({ x, y }: Place) => [
+		{ x, y },
+		{ x: -y, y: x },
+		{ x: -x, y: -y },
+		{ x: y, y: -x },
+	],
 };
 const symmetryNames = Object.keys(symmetries) as Settings["symmetry"][];
 
@@ -76,7 +95,12 @@ const add = (a: Place, b: Place): Place => ({ x: a.x + b.x, y: a.y + b.y });
 const turnLeft = ({ x, y }: Place): Place => ({ x: y, y: -x });
 const turnRight = ({ x, y }: Place): Place => ({ x: -y, y: x });
 
-const allDirections: Place[] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+const allDirections: Place[] = [
+	{ x: 1, y: 0 },
+	{ x: -1, y: 0 },
+	{ x: 0, y: 1 },
+	{ x: 0, y: -1 },
+];
 
 type Size = { width: number; height: number };
 
@@ -84,8 +108,7 @@ type Size = { width: number; height: number };
 const fitsOn = ({ x, y }: Place, { width, height }: Size, tileSize: number) =>
 	(Math.abs(x) - 0.5) * tileSize < width / 2 && (Math.abs(y) - 0.5) * tileSize < height / 2;
 
-const smallestScreen = (): Size =>
-	layout.screens.reduce((a, b) => (b.width * b.height < a.width * a.height ? b : a));
+const smallestScreen = (): Size => layout.screens.reduce((a, b) => (b.width * b.height < a.width * a.height ? b : a));
 
 const isNear = (a: Place, b: Place) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
@@ -98,12 +121,14 @@ function startPlaces(symmetry: Settings["symmetry"], tileSize: number) {
 	if (Math.random() < centerChance) return pickRandom(centered);
 
 	const steps = Array.from({ length: 2 * startDistance + 1 }, (_, i) => i - startDistance);
-	const nearby = steps.flatMap((x) => steps.flatMap((y) => pairsFrom({ x, y }))).filter((pair) => {
-		// Copies need a gap between them, like the rest of the path.
-		const others = pair.flatMap((place) => copiesOf(place).slice(1));
-		if (pair.some((place) => others.some((other) => isNear(place, other)))) return false;
-		return pair.every((place) => copiesOf(place).some((copy) => fitsOn(copy, smallestScreen(), tileSize)));
-	});
+	const nearby = steps
+		.flatMap((x) => steps.flatMap((y) => pairsFrom({ x, y })))
+		.filter((pair) => {
+			// Copies need a gap between them, like the rest of the path.
+			const others = pair.flatMap((place) => copiesOf(place).slice(1));
+			if (pair.some((place) => others.some((other) => isNear(place, other)))) return false;
+			return pair.every((place) => copiesOf(place).some((copy) => fitsOn(copy, smallestScreen(), tileSize)));
+		});
 	return pickRandom(nearby.length ? nearby : centered); // a tiny screen may have no room for the others
 }
 
@@ -292,8 +317,8 @@ export const maze: Pattern<Maze> = {
 		const next = addStretch(current, now + lead);
 		if (next) return next;
 		if (now < end + restartDelay) return null;
-		const percent = (part: number) => `${Math.round(part * 100)}%`;
-		console.log(`maze: ${percent(filledPart(current))} filled, limit ${percent(current.settings.fillLimit)}`, current.settings);
+		// const percent = (part: number) => `${Math.round(part * 100)}%`;
+		// console.log(`maze: ${percent(filledPart(current))} filled, limit ${percent(current.settings.fillLimit)}`, current.settings);
 		return newRun(now);
 	},
 
@@ -318,7 +343,9 @@ export const maze: Pattern<Maze> = {
 					const x = middle.x + (from.x + (copy.x - from.x) * progress) * tileSize;
 					const y = middle.y + (from.y + (copy.y - from.y) * progress) * tileSize;
 					if (isVisible(x, y, size, view)) {
-						squares.push(new paper.Path.Rectangle(new paper.Rectangle(x - size / 2, y - size / 2, size, size)));
+						squares.push(
+							new paper.Path.Rectangle(new paper.Rectangle(x - size / 2, y - size / 2, size, size)),
+						);
 					}
 				});
 			}

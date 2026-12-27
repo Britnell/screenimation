@@ -24,3 +24,4 @@ The current focus. All phones together act as windows onto one big picture, and 
 
 - `pnpm install`
 - `pnpm dev`: runs both. Phones open `http://<computer's local IP>:4321`.
+- `pnpm format`: formats the code with Prettier, the same way Zed does on save. Always run it after editing code.

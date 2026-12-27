@@ -257,8 +257,7 @@ let zoom = { scale: 1, x: 0, y: 0 }; // x and y are the point in the middle of t
 const boxes = new Map<string, HTMLElement>();
 
 // What can be dragged: a screen or the centre point.
-const findItem = (id?: string) =>
-	id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id);
+const findItem = (id?: string) => (id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id));
 
 // Sent right after "state", so the master is already up to date.
 socket.on("layout", (value: Layout) => {
@@ -383,7 +382,12 @@ export function play(patterns: Pattern<any>[]) {
 		const right = left + width;
 		const bottom = top + height;
 		paper.view.center = new paper.Point(left + width / 2, top + height / 2);
-		background.segments = [[left, top], [right, top], [right, bottom], [left, bottom]] as any;
+		background.segments = [
+			[left, top],
+			[right, top],
+			[right, bottom],
+			[left, bottom],
+		] as any;
 
 		for (const { name, items } of patterns) items.visible = name === scene.pattern;
 		find(scene.pattern)?.draw(scene, now, { x: left, y: top, width, height });

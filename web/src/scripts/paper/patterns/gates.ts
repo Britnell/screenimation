@@ -74,7 +74,14 @@ function openingOf({ shape, width, height, lean }: Gate, size: number, x: number
 	const right = x + (width * size) / 2;
 	const top = ground - height * size;
 	if (shape === "triangle") {
-		return new paper.Path({ segments: [[left, ground], [x + lean * size, top], [right, ground]], closed: true });
+		return new paper.Path({
+			segments: [
+				[left, ground],
+				[x + lean * size, top],
+				[right, ground],
+			],
+			closed: true,
+		});
 	}
 	// A semicircle is an arch without the straight part.
 	if (shape === "arch" || shape === "semicircle") {

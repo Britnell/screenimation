@@ -104,10 +104,13 @@ function updateMaster() {
 function watchMaster() {
   clearTimeout(masterTimer);
   if (!master) return;
-  masterTimer = setTimeout(() => {
-    stalled.add(master!);
-    updateMaster();
-  }, scene ? 60_000 : 3_000);
+  masterTimer = setTimeout(
+    () => {
+      stalled.add(master!);
+      updateMaster();
+    },
+    scene ? 60_000 : 3_000,
+  );
 }
 
 paper.on("connection", (socket) => {

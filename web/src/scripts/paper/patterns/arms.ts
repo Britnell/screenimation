@@ -186,7 +186,10 @@ const valueAt = ({ from, to, start, duration }: Move, time: number) =>
 
 // The angle of one joint. Before its first move, it's still where that starts.
 const angleAt = (moves: Move[], time: number) =>
-	valueAt(moves.reduce((current, move) => (move.start <= time ? move : current)), time);
+	valueAt(
+		moves.reduce((current, move) => (move.start <= time ? move : current)),
+		time,
+	);
 
 // Adds the next move as soon as the last one is done, and drops those that even the latest arm is done with.
 // If that leaves every joint at rest, it wakes up again, so the arm never rests for long.
@@ -224,7 +227,13 @@ function flip({ base, moves, tilt, skew }: Arms, now: number): Arms {
 	const tip = pointsOf(new paper.Point(base.x, base.y), angles, 1).at(-1)!;
 	// The last segment is now the first, and points the other way. The other joints bend the other way.
 	const baseAngle = angles.reduce((sum, angle) => sum + angle, 180);
-	const flipped = [baseAngle, ...angles.slice(1).reverse().map((angle) => -angle)];
+	const flipped = [
+		baseAngle,
+		...angles
+			.slice(1)
+			.reverse()
+			.map((angle) => -angle),
+	];
 	// The arm that is now nearest to the middle becomes the middle one, which the grid skews around.
 	const middle = placeOf(Math.round(-tip.x), Math.round(-tip.y), { x: tip.x, y: tip.y }, driftAt(skew, now));
 	return {
@@ -259,7 +268,8 @@ function gridOf({ x, y, width, height }: Box, spacing: number, offset: Offset, s
 		const start = offset.x + row * skew.x; // of column 0
 		for (let column = Math.ceil(-furthestX - start); column <= furthestX - start; column++) {
 			const place = placeOf(column, row, offset, skew);
-			if (Math.abs(place.y) <= furthestY) bases.push(middle.add(new paper.Point(place.x, place.y).multiply(spacing)));
+			if (Math.abs(place.y) <= furthestY)
+				bases.push(middle.add(new paper.Point(place.x, place.y).multiply(spacing)));
 		}
 	}
 	return bases;
@@ -320,7 +330,12 @@ export const arms: Pattern<Arms> = {
 		armGroup.addChildren(
 			gridOf(view, gridSize, offset, driftAt(scene.skew, now)).map((base) => {
 				const time = now - lagAt(base, tilt, view);
-				return armOf(base, moves.map((queue) => angleAt(queue, time)), gridSize, color);
+				return armOf(
+					base,
+					moves.map((queue) => angleAt(queue, time)),
+					gridSize,
+					color,
+				);
 			}),
 		);
 	},

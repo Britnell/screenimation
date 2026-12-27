@@ -99,7 +99,12 @@ export const wave: Pattern<Wave> = {
 		const height = Math.round(view.height * pixelRatio);
 		if (raster.width !== width || raster.height !== height) raster.size = new paper.Size(width, height);
 		raster.matrix = new paper.Matrix(
-			1 / pixelRatio, 0, 0, 1 / pixelRatio, view.x + view.width / 2, view.y + view.height / 2,
+			1 / pixelRatio,
+			0,
+			0,
+			1 / pixelRatio,
+			view.x + view.width / 2,
+			view.y + view.height / 2,
 		);
 		const context = raster.context;
 		const colors = shadeColors(hue);

@@ -112,7 +112,10 @@ const softPositive = (value: number) => (value + Math.sqrt(value * value + 900))
 // a grid of points, finds where the edge crosses the grid lines, and connects those crossings.
 // The curve's direction at each crossing also comes from the distance, so it follows the real edge.
 const cell = 12;
-function outline(view: { x: number; y: number; width: number; height: number }, distance: (x: number, y: number) => number) {
+function outline(
+	view: { x: number; y: number; width: number; height: number },
+	distance: (x: number, y: number) => number,
+) {
 	// Three extra cells on each side, so the closing edges are out of sight. The grid starts at a
 	// multiple of the cell size, so neighbouring screens use the same points.
 	const left = (Math.floor(view.x / cell) - 3) * cell;

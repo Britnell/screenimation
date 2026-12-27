@@ -144,10 +144,7 @@ canvas.addEventListener("pointermove", (event) => {
 	// A fast pointer skips pixels, so draw a line from the last one.
 	const steps = Math.max(Math.abs(x - stroke.x), Math.abs(y - stroke.y));
 	for (let i = 1; i <= steps; i++) {
-		paint(
-			Math.round(stroke.x + ((x - stroke.x) * i) / steps),
-			Math.round(stroke.y + ((y - stroke.y) * i) / steps),
-		);
+		paint(Math.round(stroke.x + ((x - stroke.x) * i) / steps), Math.round(stroke.y + ((y - stroke.y) * i) / steps));
 	}
 	stroke.x = x;
 	stroke.y = y;

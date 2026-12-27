@@ -15,22 +15,26 @@ const url = ip && `http://${ip}:${Astro.url.port || 4321}`;
 <Layout title="Screenimation">
 	<h1>Screenimation</h1>
 	<ul>
-		{pages.map((page) => <li><a href={`/${page}`}>{page}</a></li>)}
+		{pages.map((page) => (
+			<li>
+				<a href={`/${page}`}>{page}</a>
+			</li>
+		))}
 	</ul>
 	<p>
 		<button id="fullscreen">Full screen</button>
 		<button id="awake">Stay awake</button>
 	</p>
-	{
-		url ? (
-			<>
-				<p>Open on another device: <a href={url}>{url}</a></p>
-				<div style="width: 16rem" set:html={renderSVG(url)} />
-			</>
-		) : (
-			<p>No local network address found. Is this computer connected to Wi-Fi?</p>
-		)
-	}
+	{url ? (
+		<>
+			<p>
+				Open on another device: <a href={url}>{url}</a>
+			</p>
+			<div style="width: 16rem" set:html={renderSVG(url)} />
+		</>
+	) : (
+		<p>No local network address found. Is this computer connected to Wi-Fi?</p>
+	)}
 
 	<script>
 		import { canFullscreen, isOn, setOn } from "../scripts/screen";

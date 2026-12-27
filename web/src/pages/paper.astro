@@ -53,14 +53,20 @@ const templates = readdirSync("public/wfc")
         <div id="drawing-tools" hidden>
             <select id="drawing" aria-label="Drawing">
                 <optgroup label="Templates">
-                    {templates.map((name) => <option value={name}>{name}</option>)}
+                    {templates.map((name) => (
+                        <option value={name}>{name}</option>
+                    ))}
                 </optgroup>
                 <optgroup id="saved-drawings" label="Your drawings"></optgroup>
             </select>
             <button id="edit-drawing">Edit</button>
             <button id="new-drawing">New</button>
-            <button id="reset-drawing" hidden>Use original</button>
-            <button id="delete-drawing" hidden>Delete</button>
+            <button id="reset-drawing" hidden>
+                Use original
+            </button>
+            <button id="delete-drawing" hidden>
+                Delete
+            </button>
         </div>
     </div>
     <PixelEditor />

@@ -119,11 +119,18 @@ export function createExtender(drawing: Drawing, added: number, rows: number) {
 		// The new columns will fit onto the last ones of the picture. With an empty picture they can be anything.
 		start(picture: Column[]) {
 			const known = picture.slice(-overlap);
-			restart(model, drawing, columns, rows, (patch, x, y) =>
-				x > 0 || known.length < overlap || patch.every((shade, i) => {
-					const column = i % patchSize;
-					return column >= overlap || known[column].shades[y + Math.floor(i / patchSize)] === shade;
-				}),
+			restart(
+				model,
+				drawing,
+				columns,
+				rows,
+				(patch, x, y) =>
+					x > 0 ||
+					known.length < overlap ||
+					patch.every((shade, i) => {
+						const column = i % patchSize;
+						return column >= overlap || known[column].shades[y + Math.floor(i / patchSize)] === shade;
+					}),
 			);
 		},
 

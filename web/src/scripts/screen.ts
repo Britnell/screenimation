@@ -6,8 +6,7 @@ import NoSleep from "nosleep.js";
 type Setting = "fullscreen" | "awake";
 
 export const isOn = (setting: Setting) => localStorage.getItem(setting) === "on";
-export const setOn = (setting: Setting, on: boolean) =>
-	localStorage.setItem(setting, on ? "on" : "off");
+export const setOn = (setting: Setting, on: boolean) => localStorage.setItem(setting, on ? "on" : "off");
 
 // Older browsers only have the webkit-prefixed versions.
 const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
