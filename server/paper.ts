@@ -1,0 +1,255 @@
+// The shared canvas: keeps track of the screens, picks the master and passes on what it chooses. It never opens a port
+// or a file itself, so it can also run with simulated screens.
+import type { Namespace } from "socket.io";
+import { colorModes, defaultSettings, type Settings } from "../web/src/scripts/paper/settings.ts";
+
+type Size = { width: number; height: number };
+type Position = { x: number; y: number };
+// Top left corner and size on the shared canvas, both in CSS pixels for now. Y goes down.
+type Screen = Size & Position;
+
+const maxSavedPositions = 100; // every new tab adds one
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isPosition = (value: unknown): value is Position =>
+  isObject(value) && Number.isFinite(value.x) && Number.isFinite(value.y);
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+function isValid(key: string, value: unknown) {
+  if (!Object.hasOwn(defaultSettings, key)) return false;
+  if (key === "colorMode") return colorModes.some((mode) => mode === value);
+  if (key === "shuffleSkip") return isStrings(value);
+  if (key === "sleepAt" && value === null) return true;
+  const expected = key === "sleepAt" ? "number" : typeof defaultSettings[key as keyof Settings];
+  return typeof value === expected && (expected !== "number" || Number.isFinite(value));
+}
+
+// Leaves out anything that isn't a setting, for example from an outdated page or file.
+const validSettings = (value: unknown): Partial<Settings> =>
+  isObject(value) ? Object.fromEntries(Object.entries(value).filter(([key, item]) => isValid(key, item))) : {};
+
+// Loaded is what was last passed to save, or null.
+export function startPaper(paper: Namespace, loaded: unknown, save: (state: unknown) => void) {
+  const saved = isObject(loaded) ? loaded : {};
+  let settings: Settings = { ...defaultSettings, ...validSettings(saved.settings) };
+
+  const screens = new Map<string, Screen>();
+  const tabs = new Map<string, string>(); // of each screen. Stays the same when the page reloads, unlike the socket id
+  // Where each browser tab was last placed, so reloading or locking a phone keeps its place. Oldest first.
+  const savedPositions = new Map<string, Position>(
+    Object.entries(isObject(saved.positions) ? saved.positions : {}).filter((entry): entry is [string, Position] =>
+      isPosition(entry[1]),
+    ),
+  );
+  // The point that radial animations are drawn around, separate from the origin.
+  // In the middle of all screens until someone moves it.
+  let center: Position | null = isPosition(saved.center) ? saved.center : null;
+
+  // The names of all patterns, in the order of the menu. Only the screens know them, so they send them.
+  let patterns: string[] = [];
+  // Which animation is showing. Any screen can change it. Until someone does, it's the first one.
+  let pattern = typeof saved.pattern === "string" ? saved.pattern : "";
+  // Goes up every time a pattern starts, also when the same one starts again. Screens fade from one run to the next.
+  // Starts with the time, so it's also different after a restart of the server.
+  let run = Date.now();
+  // The master makes the random choices for each curtain or ripple. The server only keeps
+  // the latest ones, for screens that join later and for the next master.
+  let scene: unknown = null;
+  // The drawing for the wave animation. Until someone chooses or edits one, screens use the default one.
+  let drawing: unknown = isObject(saved.drawing) && Array.isArray(saved.drawing.shades) ? saved.drawing : null;
+
+  let master: string | undefined;
+  // Screens that were master but sent nothing, like a frozen phone or an outdated page.
+  const stalled = new Set<string>();
+  let masterTimer: NodeJS.Timeout | undefined;
+
+  let shuffleTimer: NodeJS.Timeout | undefined;
+  const shown = new Set<string>(); // by shuffle or by hand, since all patterns have had their turn
+
+  const saveState = () => save({ settings, pattern, drawing, center, positions: Object.fromEntries(savedPositions) });
+
+  // The box around all screens. Its top left corner is the origin of the shared canvas.
+  function getBounds(): Screen {
+    if (!screens.size) return { x: 0, y: 0, width: 0, height: 0 };
+    const all = [...screens.values()];
+    const x = Math.min(...all.map((s) => s.x));
+    const y = Math.min(...all.map((s) => s.y));
+    const right = Math.max(...all.map((s) => s.x + s.width));
+    const bottom = Math.max(...all.map((s) => s.y + s.height));
+    return { x, y, width: right - x, height: bottom - y };
+  }
+
+  // New screens go to the right of all the others.
+  function nextPosition(): Position {
+    const bounds = getBounds();
+    const gap = screens.size ? 40 : 0;
+    return { x: bounds.x + bounds.width + gap, y: bounds.y };
+  }
+
+  function place(id: string, screen: Screen) {
+    screens.set(id, screen);
+    const tab = tabs.get(id)!;
+    savedPositions.delete(tab); // or it would keep its old place in the order
+    savedPositions.set(tab, { x: screen.x, y: screen.y });
+    if (savedPositions.size > maxSavedPositions) savedPositions.delete(savedPositions.keys().next().value!);
+    saveState();
+  }
+
+  // Positions stay as the user arranged them. Each screen subtracts the corner of the bounds
+  // to get its own offset, so moving one screen never rewrites the others.
+  function sendLayout() {
+    const list = [...screens].map(([id, screen]) => ({ id, ...screen }));
+    const bounds = getBounds();
+    const middle = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    paper.emit("layout", { screens: list, bounds, center: center ?? middle });
+  }
+
+  // The largest screen is the master, because it's probably the fastest device.
+  function updateMaster() {
+    const area = (id: string) => screens.get(id)!.width * screens.get(id)!.height;
+    // If nobody else is left, give them all another chance.
+    if ([...screens.keys()].every((id) => stalled.has(id))) stalled.clear();
+    if (!master || !screens.has(master) || stalled.has(master)) master = undefined;
+    for (const id of screens.keys()) {
+      if (stalled.has(id)) continue;
+      if (!master || area(id) > area(master)) master = id;
+    }
+    if (!master && scene) startRun();
+    // For daylight, how many minutes the server's time zone is ahead of UTC.
+    const utcOffset = -new Date().getTimezoneOffset();
+    paper.emit("state", { master, pattern, run, scene, settings, drawing, utcOffset });
+    sendLayout();
+    watchMaster();
+    console.log("paper master", master, "screens", Object.fromEntries(screens));
+  }
+
+  // Without a scene nothing new appears, so another screen takes over if the master
+  // doesn't send one. Later scenes can be far apart, as ripples wait for others to leave.
+  function watchMaster() {
+    clearTimeout(masterTimer);
+    if (!master) return;
+    masterTimer = setTimeout(
+      () => {
+        stalled.add(master!);
+        updateMaster();
+      },
+      scene ? 60_000 : 3_000,
+    );
+  }
+
+  function startRun() {
+    run++;
+    scene = null;
+  }
+
+  // The master starts the new pattern as soon as it hears about it.
+  function show(name: string) {
+    pattern = name;
+    startRun();
+    shown.add(name);
+    paper.emit("pattern", pattern, run);
+    watchMaster();
+    restartShuffle();
+    saveState();
+  }
+
+  // Every pattern gets its full time, counted from when it was chosen or shuffle was set.
+  function restartShuffle() {
+    clearTimeout(shuffleTimer);
+    if (!settings.shuffle) return;
+    const minutes = Math.min(Math.max(settings.shuffleMinutes, 0.1), 24 * 60); // timers can't run for weeks
+    shuffleTimer = setTimeout(shuffle, minutes * 60_000);
+  }
+
+  // In random order, without repeats until all of them have been shown.
+  function shuffle() {
+    const others = patterns.filter((name) => name !== pattern && !settings.shuffleSkip.includes(name));
+    let options = others.filter((name) => !shown.has(name));
+    if (!options.length) {
+      shown.clear();
+      options = others;
+    }
+    if (options.length) show(options[Math.floor(Math.random() * options.length)]);
+    else restartShuffle(); // nothing to move on to, but that can change
+  }
+
+  function changeSettings(value: unknown) {
+    const { colorSince, sleepSince, ...changes } = validSettings(value);
+    const now = Date.now();
+    settings = { ...settings, ...changes };
+    if ("hue" in changes || "colorMode" in changes) settings.colorSince = now;
+    if ("sleepAt" in changes) settings.sleepSince = now;
+    if ("shuffle" in changes || "shuffleMinutes" in changes) restartShuffle();
+    paper.emit("settings", settings);
+    saveState();
+  }
+
+  if (pattern) shown.add(pattern);
+  restartShuffle();
+
+  paper.on("connection", (socket) => {
+    // Screens use this to work out how far their clock is from the server's.
+    socket.on("time", (reply: (time: number) => void) => reply(Date.now()));
+
+    // Sent on joining and again whenever the screen size changes.
+    socket.on("register", ({ width, height, tab, patterns: names }: Size & { tab: string; patterns?: unknown }) => {
+      if (isStrings(names)) patterns = names;
+      // A saved pattern may no longer exist. If there's a scene, then the master does know it.
+      if (!scene && patterns.length && !patterns.includes(pattern)) show(patterns[0]);
+      tabs.set(socket.id, tab);
+      const { x, y } = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
+      place(socket.id, { x, y, width, height });
+      updateMaster();
+    });
+
+    // Any screen can move any other one, or the centre point.
+    socket.on("move", ({ id, x, y }: Position & { id: string }) => {
+      const screen = screens.get(id);
+      if (id === "center") {
+        center = { x, y };
+        saveState();
+      } else if (screen) place(id, { ...screen, x, y });
+      else return;
+      sendLayout();
+    });
+
+    socket.on("scene", (value: unknown, sceneRun: number) => {
+      // A screen may still send this just after losing the master role or a pattern change.
+      if (socket.id !== master || sceneRun !== run) return;
+      scene = value;
+      watchMaster();
+      socket.broadcast.emit("scene", scene, run);
+    });
+
+    // Choosing the current pattern again starts it again.
+    socket.on("pattern", (value: unknown) => {
+      if (typeof value !== "string") return;
+      // Whoever chooses something wants to see it, so wake up.
+      if (settings.sleepAt !== null && Date.now() >= settings.sleepAt) changeSettings({ sleepAt: null });
+      show(value);
+    });
+
+    // Some of the settings, for all screens. The reply tells the sender that it has arrived.
+    socket.on("settings", (value: unknown, reply?: () => void) => {
+      changeSettings(value);
+      reply?.();
+    });
+
+    // The screen that sends this also starts the pattern again.
+    socket.on("drawing", (value: unknown) => {
+      drawing = value;
+      paper.emit("drawing", drawing);
+      saveState();
+    });
+
+    function leave() {
+      if (!screens.delete(socket.id)) return;
+      tabs.delete(socket.id);
+      stalled.delete(socket.id);
+      updateMaster();
+    }
+    socket.on("leave", leave);
+    socket.on("disconnect", leave);
+  });
+}

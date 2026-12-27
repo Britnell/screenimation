@@ -1,11 +1,18 @@
 // Every pattern, in the order of the menu. To add one, put its file in ./patterns and add it here.
 import type { Pattern } from "./canvas";
 import { arms } from "./patterns/arms";
+import { blocks } from "./patterns/blocks";
 import { curtain } from "./patterns/curtain";
 import { gates } from "./patterns/gates";
+import { gears } from "./patterns/gears";
 import { lava } from "./patterns/lava";
 import { maze } from "./patterns/maze";
+import { moons } from "./patterns/moons";
+import { quilt } from "./patterns/quilt";
 import { ripples } from "./patterns/ripples";
+import { rooms } from "./patterns/rooms";
+import { sunflower } from "./patterns/sunflower";
+import { tracks } from "./patterns/tracks";
 import { wave } from "./patterns/wave";
 
 export type Entry = {
@@ -20,7 +27,14 @@ export const catalog: Entry[] = [
 	{ pattern: wave, label: "Wave", kind: "each", options: ["drawing", "pixelSize"] },
 	{ pattern: maze, label: "Maze", kind: "each" },
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
+	{ pattern: quilt, label: "Quilt", kind: "each", options: ["drawing"] },
+	{ pattern: sunflower, label: "Sunflower", kind: "each" },
+	{ pattern: moons, label: "Moons", kind: "each" },
+	{ pattern: blocks, label: "Blocks", kind: "each" },
+	{ pattern: rooms, label: "Rooms", kind: "each" },
 	{ pattern: gates, label: "Gates", kind: "each" },
+	{ pattern: gears, label: "Gears", kind: "across" },
+	{ pattern: tracks, label: "Tracks", kind: "across" },
 	{ pattern: ripples, label: "Ripples", kind: "across" },
 	{ pattern: lava, label: "Lava", kind: "across" },
 	{ pattern: curtain, label: "Curtain", kind: "across" },

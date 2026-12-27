@@ -11,7 +11,14 @@ const templates = readdirSync("public/wfc")
 ---
 
 <Layout title="Paper">
-    <canvas id="canvas" data-paper-resize="true"></canvas>
+    <div id="stage">
+        <canvas
+            id="canvas"
+            data-paper-resize="true"
+            data-drawing={templates[0]}
+        ></canvas>
+        <canvas id="previous" hidden></canvas>
+    </div>
     <div id="role"></div>
     <div id="panel" hidden>
         <div id="layout">
@@ -22,15 +29,7 @@ const templates = readdirSync("public/wfc")
                 </svg>
             </div>
         </div>
-        <select id="pattern" aria-label="Pattern">
-            <option value="curtain">Curtain</option>
-            <option value="ripples">Ripples</option>
-            <option value="lava">Lava</option>
-            <option value="gates">Gates</option>
-            <option value="arms">Arms</option>
-            <option value="maze">Maze</option>
-            <option value="wave">Wave</option>
-        </select>
+        <select id="pattern" aria-label="Pattern"></select>
         <input id="hue" type="range" min="0" max="359" aria-label="Hue" />
         <input
             id="grid-size"
@@ -73,16 +72,10 @@ const templates = readdirSync("public/wfc")
 
     <script>
         import { play } from "../scripts/paper/canvas";
-        import { arms } from "../scripts/paper/patterns/arms";
-        import { curtain } from "../scripts/paper/patterns/curtain";
-        import { gates } from "../scripts/paper/patterns/gates";
-        import { lava } from "../scripts/paper/patterns/lava";
-        import { maze } from "../scripts/paper/patterns/maze";
-        import { ripples } from "../scripts/paper/patterns/ripples";
-        import { wave } from "../scripts/paper/patterns/wave";
+        import { catalog } from "../scripts/paper/catalog";
+        import "../scripts/paper/menu";
 
-        // To add a pattern, also add it to the dropdown above.
-        play([curtain, ripples, lava, gates, arms, maze, wave]);
+        play(catalog.map((entry) => entry.pattern));
     </script>
 </Layout>
 
@@ -98,6 +91,15 @@ const templates = readdirSync("public/wfc")
         height: 100vh;
         /* iOS Safari only fires taps on elements that look clickable. */
         cursor: pointer;
+    }
+    /* What was on screen before, while it fades out. Taps go through to the canvas. */
+    #previous {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        pointer-events: none;
     }
     #role {
         position: fixed;

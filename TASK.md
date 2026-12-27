@@ -26,10 +26,11 @@ Working notes for the current big task, so work can continue after a context res
 
 - [x] Shared base: `palette()` and `setTone()` in `color.ts`, `settings.ts`, `catalog.ts`, `surface.ts`
 - [x] Offline renderer (below)
-- [ ] Server and sync: one `settings` event, saved to disk, shuffle, colour modes, brightness, sleep timer, crossfade
-- [ ] Menu: patterns with previews, colour, screens, this device
+- [x] Server and sync: one `settings` event, saved to disk, shuffle, colour modes, brightness, sleep timer, crossfade
+- [ ] Menu (in progress): patterns with previews, colour, screens, this device
 - [ ] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
 - [ ] Across screens: gears, koi, tracks, metro
+  - Done and in the catalog: quilt, sunflower, moons, blocks, rooms, gears, tracks. Still with subagents: stars, hilbert, weave, koi, metro
 - [ ] Add the new patterns to `catalog.ts`, with preview images
 - [ ] Review everything together, format, build, update `AGENTS.md`
 
@@ -37,3 +38,11 @@ Working notes for the current big task, so work can continue after a context res
 
 `/private/tmp/claude-501/s/044038515960/scratchpad/sim/render.mjs` runs a pattern on several simulated phones in headless Chromium and writes a contact sheet:
 `node render.mjs maze --layout phones --times 1,20,60 --seed 2 --hue 210`. It's temporary, so it may be gone.
+
+`/private/tmp/claude-501/s/044038515960/scratchpad/pagesim/` runs the real page on several simulated screens with the real server logic, also without ports. See its `README.md`.
+
+## To tell the user at the end
+
+- The sync update reloaded their server once, which reset hue, sizes and screen positions (they were only in memory). From now on they're saved.
+- Wave still fills up from black, so it can be dark for a few seconds after switching to it. Not changed, as existing animations stay as they are.
+- Nothing has been tested on a real old phone.
