@@ -49,9 +49,9 @@ const reach = segmentCount * segmentLength + thickness / 2; // of a straight arm
 
 // Random for every move (ms). The shortest pause also gives every screen time to receive the move.
 const pause = { min: 500, max: 4000 };
-// Before one random joint sets off again after a flip (ms). A move that reaches a screen slightly late barely
-// shows, because it starts gently.
-const flipPause = { min: 100, max: 400 };
+// When every joint is at rest, one wakes up with a short pause (ms) and a turn large enough to notice (degrees).
+// A move that reaches a screen slightly late barely shows, because it starts gently.
+const wakeUp = { pause: { min: 50, max: 800 }, minTurn: 90 };
 const duration = { min: 2000, max: 9000 };
 const tossInterval = { min: 4000, max: 10_000 }; // between coin tosses for flipping
 const flipChance = 0.5; // at every toss
@@ -72,7 +72,7 @@ type DriftOptions = {
 	pause: { min: number; max: number }; // between changes (ms). Also gives every screen time to receive the next one
 };
 const tilting: DriftOptions = {
-	size: { min: 100, max: 1600 }, // how late the last arms are (ms). x and y add up in one corner
+	size: { min: 100, max: 1000 }, // how late the last arms are (ms). x and y add up in one corner
 	smallBias: 2,
 	levelChance: 0.2,
 	speed: 0.15, // keep well below 0.3, or arms can move backwards while x and y both change
@@ -94,10 +94,12 @@ const normalize = (angle: number) => ((angle % 360) + 360) % 360;
 
 const inFamily = (angle: number, family: number) => angle % family === 0 && angle % 180 !== 0;
 
-// Always a different direction than the current one. Targets are where all joints are heading, or resting.
-function randomStop(joint: number, targets: number[]) {
-	const current = normalize(targets[joint]);
-	const options = stops.filter((angle) => angle !== current);
+// At least the smallest turn away, whichever way round. Targets are where all joints are heading, or resting.
+function randomStop(joint: number, targets: number[], minTurn: number) {
+	const options = stops.filter((angle) => {
+		const clockwise = normalize(angle - targets[joint]);
+		return Math.min(clockwise, 360 - clockwise) >= minTurn;
+	});
 	const others = targets.filter((_, i) => i !== joint);
 	const matching = families.filter((family) => others.some((angle) => inFamily(angle, family)));
 	const weights = options.map((angle) => {
@@ -116,18 +118,21 @@ function turnTowards(from: number, target: number) {
 	return from + (Math.random() < longWayChance ? long : short);
 }
 
-const nextMove = (joint: number, targets: number[], now: number, wait = pause): Move => ({
+// By default any turn to a different direction, after a normal pause.
+const nextMove = (joint: number, targets: number[], now: number, options = { pause, minTurn: 1 }): Move => ({
 	from: targets[joint],
-	to: turnTowards(targets[joint], randomStop(joint, targets)),
-	start: now + random(wait.min, wait.max),
+	to: turnTowards(targets[joint], randomStop(joint, targets, options.minTurn)),
+	start: now + random(options.pause.min, options.pause.max),
 	duration: random(duration.min, duration.max),
 });
 
-// Sets off every joint from rest. Each takes into account where the ones before it are going.
-function firstMoves(angles: number[], now: number, hurriedJoint?: number) {
+// Sets off every joint from rest: a random one wakes up, and the others follow in their own time. Each takes into
+// account where the ones before it are going.
+function firstMoves(angles: number[], now: number) {
 	const targets = [...angles];
+	const firstJoint = Math.floor(Math.random() * angles.length);
 	return angles.map((_, joint) => {
-		const move = nextMove(joint, targets, now, joint === hurriedJoint ? flipPause : pause);
+		const move = nextMove(joint, targets, now, joint === firstJoint ? wakeUp : undefined);
 		targets[joint] = move.to;
 		return [move];
 	});
@@ -184,12 +189,14 @@ const angleAt = (moves: Move[], time: number) =>
 	valueAt(moves.reduce((current, move) => (move.start <= time ? move : current)), time);
 
 // Adds the next move as soon as the last one is done, and drops those that even the latest arm is done with.
+// If that leaves every joint at rest, it wakes up again, so the arm never rests for long.
 function continueMoves(allMoves: Move[][], joint: number, now: number) {
 	const moves = allMoves[joint];
 	const last = moves.at(-1)!;
 	if (endOf(last) > now) return moves;
 	const targets = allMoves.map((queue) => queue.at(-1)!.to);
-	const all = [...moves, nextMove(joint, targets, now)];
+	const allAtRest = allMoves.flat().every((move) => move.start > now || endOf(move) <= now);
+	const all = [...moves, nextMove(joint, targets, now, allAtRest ? wakeUp : undefined)];
 	return all.filter((_, i) => i === all.length - 1 || all[i + 1].start > now - 2 * tilting.size.max);
 }
 
@@ -212,7 +219,6 @@ function prepareFlip(scene: Arms, now: number): Arms {
 }
 
 // Describes the same arm from its other end. Only once every joint of every arm is at rest, so nothing jumps.
-// One random joint sets off almost immediately, and the others follow in their own time.
 function flip({ base, moves, tilt, skew }: Arms, now: number): Arms {
 	const angles = moves.map((queue) => queue.at(-1)!.to);
 	const tip = pointsOf(new paper.Point(base.x, base.y), angles, 1).at(-1)!;
@@ -221,11 +227,10 @@ function flip({ base, moves, tilt, skew }: Arms, now: number): Arms {
 	const flipped = [baseAngle, ...angles.slice(1).reverse().map((angle) => -angle)];
 	// The arm that is now nearest to the middle becomes the middle one, which the grid skews around.
 	const middle = placeOf(Math.round(-tip.x), Math.round(-tip.y), { x: tip.x, y: tip.y }, driftAt(skew, now));
-	const firstJoint = Math.floor(Math.random() * flipped.length);
 	return {
 		pattern: "arms",
 		base: middle,
-		moves: firstMoves(flipped, now, firstJoint),
+		moves: firstMoves(flipped, now),
 		tilt,
 		skew,
 		flipping: false,
