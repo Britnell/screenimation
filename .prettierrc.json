@@ -1,0 +1,20 @@
+{
+	"printWidth": 120,
+	"useTabs": true,
+	"tabWidth": 4,
+	"plugins": ["prettier-plugin-astro"],
+	"overrides": [
+		{
+			"files": "server/**/*.ts",
+			"options": { "useTabs": false, "tabWidth": 2 }
+		},
+		{
+			"files": "web/astro.config.mjs",
+			"options": { "useTabs": false, "tabWidth": 2, "singleQuote": true }
+		},
+		{
+			"files": ["web/src/pages/paper.astro", "web/src/components/PixelEditor.astro"],
+			"options": { "useTabs": false, "printWidth": 80 }
+		}
+	]
+}
