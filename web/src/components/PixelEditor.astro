@@ -8,6 +8,8 @@
         <button class="swatch" aria-label="Dark"></button>
         <button class="swatch" aria-label="Normal"></button>
         <button class="swatch" aria-label="Bright"></button>
+        <button id="editor-area" aria-pressed="false">Area</button>
+        <button id="editor-clear">Clear</button>
         <select id="editor-size" aria-label="Size">
             <option>16×16</option>
             <option>32×32</option>
@@ -68,6 +70,10 @@
         padding: 0;
         border: 3px solid #fff;
         border-radius: 50%;
+    }
+    #editor-area[aria-pressed="true"] {
+        background: #333;
+        color: #fff;
     }
     .swatch[aria-pressed="true"] {
         box-shadow: 0 0 0 3px #333;

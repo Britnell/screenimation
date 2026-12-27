@@ -9,7 +9,7 @@ export type Column = {
 
 const patchSize = 3; // how much of the drawing it looks at at once, in pixels. Larger copies bigger shapes, but is slower
 const overlap = patchSize - 1; // how many columns new ones have to fit onto
-const symmetry = 1; // 1 only uses the drawing as it is, 2 also mirrors it, 8 also rotates it
+const symmetry: number = 2; // 1 only uses the drawing as it is, 2 also mirrors it, 8 also rotates it
 const periodicInput = true; // whether the drawing continues on its opposite edge, like a tile. Without it, patches at its edges are dead ends
 const ground = true; // whether the bottom of the drawing only appears at the bottom of the picture
 // Checking which cells are decided is the slowest part, so on large grids it only happens after every few steps.
@@ -49,7 +49,12 @@ function restart(
 				return shades[row * width + ((x + (i % patchSize)) % width)];
 			});
 			const bottom = height - patchSize;
-			(y < bottom ? above : y === bottom ? atBottom : acrossEdge).add(patch.join());
+			const places = y < bottom ? above : y === bottom ? atBottom : acrossEdge;
+			places.add(patch.join());
+			if (symmetry > 1) {
+				const mirrored = patch.map((_, i) => patch[i - (i % patchSize) + patchSize - 1 - (i % patchSize)]);
+				places.add(mirrored.join());
+			}
 		}
 	}
 

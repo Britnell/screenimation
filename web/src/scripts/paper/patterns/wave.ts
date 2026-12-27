@@ -19,7 +19,7 @@ type Wave = {
 
 const fillDuration = 8000; // until the last pixel appears (ms)
 const popDuration = 300; // how long each pixel takes to grow (ms)
-const scrollSpeed = 30; // in CSS pixels per second
+const scrollSpeed = 45; // in CSS pixels per second
 const lead = 300; // so every screen has the picture before it starts (ms)
 
 const chunk = 8; // how many columns are added at once, and the fewest to keep ready out of sight

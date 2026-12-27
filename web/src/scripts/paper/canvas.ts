@@ -3,7 +3,7 @@
 import paper from "paper";
 import { io } from "socket.io-client";
 import { loadTemplate, newDrawing, type Drawing } from "./drawing";
-import { openEditor } from "./editor";
+import { isEditorOpen, openEditor } from "./editor";
 import { deleteDrawing, getDrawing, listDrawings, saveDrawing } from "./storage";
 
 // Top left corner and size, in CSS pixels of the shared canvas.
@@ -241,6 +241,10 @@ deleteButton.addEventListener("click", async () => {
 canvas.addEventListener("click", () => {
 	panel.hidden = !panel.hidden;
 	drawLayout();
+});
+// Escape closes it too, unless the editor is open on top of it.
+document.addEventListener("keydown", (event) => {
+	if (event.key === "Escape" && !isEditorOpen()) panel.hidden = true;
 });
 
 // The layout: every screen as a small rectangle that can be dragged. The server keeps
