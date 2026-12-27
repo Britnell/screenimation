@@ -27,12 +27,13 @@ Working notes for the current big task, so work can continue after a context res
 - [x] Shared base: `palette()` and `setTone()` in `color.ts`, `settings.ts`, `catalog.ts`, `surface.ts`
 - [x] Offline renderer (below)
 - [x] Server and sync: one `settings` event, saved to disk, shuffle, colour modes, brightness, sleep timer, crossfade
-- [ ] Menu (in progress): patterns with previews, colour, screens, this device
+- [x] Menu: patterns with previews, colour, screens, this device
 - [x] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
 - [x] Across screens: gears, koi, tracks, metro
   - All 12 are finished, reviewed and in the catalog
-- [ ] Add the new patterns to `catalog.ts`, with preview images
-- [ ] Review everything together, format, build, update `AGENTS.md`
+- [x] Add the new patterns to `catalog.ts`, with preview images
+- [x] Update `AGENTS.md`, run all 19 patterns and automatic shuffle in the simulator
+- [ ] Code review by a fresh subagent (running), then the final build and summary
 
 ## Testing without a server
 

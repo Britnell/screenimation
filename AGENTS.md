@@ -13,12 +13,26 @@ pnpm workspace, TypeScript, runs only on the local network.
 
 ## Shared canvas (`/paper`)
 
-The current focus. All phones together act as windows onto one big picture, and each phone draws only the part it covers. Start at `web/src/pages/paper.astro`. Shared code is in `web/src/scripts/paper/canvas.ts`, and each pattern is a file in `patterns/` next to it.
+The current focus. All phones together act as windows onto one big picture, and each phone draws only the part it covers. What it's for and how it should feel is in `SPEC.md`: read that before making or changing an animation.
 
-- **Coordinates:** all screens share one coordinate system, in CSS pixels with y down. Each screen has a position in it, set by dragging the screens in the layout (tap any screen to open it). A phone shifts its drawing by its own position, so a shape can move from one screen to the next.
+- **Coordinates:** all screens share one coordinate system, in CSS pixels with y down. Each screen has a position in it, set by dragging the screens in the menu (tap any screen to open it). A phone shifts its drawing by its own position, so a shape can move from one screen to the next.
 - **Sync:** every phone runs the same animation code. The server picks one screen as the master, which makes the random choices (e.g. where a ripple starts, and when). The server passes those on to all screens, never images or frames.
 - **Timing:** each phone works out what to draw from those choices and the server's clock, not from its previous frame, so slow phones stay in sync.
+- **Changing pattern:** a copy of the last frame fades out on top of the new pattern, so only one is ever drawn.
+- **Settings:** any screen can change them, for all screens. The server saves them in `server/state.json` (not in git), with the drawing and the positions of the screens.
 - **Not built yet:** correcting for screens with different pixel densities.
+
+Where things are, in `web/src/scripts/` unless noted:
+
+- `paper/canvas.ts`: connection, clock, state, and playing the patterns.
+- `paper/patterns/`: one file per pattern. `paper/catalog.ts` lists them, for the menu and shuffle.
+- `paper/settings.ts`: all settings. The server imports it too, so it can't use the browser.
+- `paper/colorModes.ts`: own colour, daylight and drift. `color.ts`: `palette()`, the colours that patterns draw with.
+- `paper/surface.ts`: for patterns that draw with plain canvas functions, which is faster with many shapes.
+- `paper/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`.
+- `server/paper.ts`: the server's side, with the master and shuffle.
+
+To add a pattern: write its file, add it to `catalog.ts`, and put a small greyscale preview in `web/public/previews/<name>`, like the others. Without a preview the menu shows a gradient.
 
 ## Commands
 
