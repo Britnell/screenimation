@@ -1,0 +1,38 @@
+// A small pixel drawing in three shades. The hue slider decides which colours they are.
+import paper from "paper";
+import { shadeOf } from "../color";
+
+// The shade of each pixel, row by row: 0 is dark, 1 is the hue itself and 2 is bright.
+// The id of a template is its file name in public/wfc, without .png.
+export type Drawing = { id: string; name: string; width: number; height: number; shades: number[] };
+
+// The CSS colour of each shade.
+export const shadeColors = (hue: number) =>
+	[0, 0.5, 1].map((shade) => new paper.Color(shadeOf(hue, shade)).toCSS(true));
+
+// A dark square to draw on.
+export function newDrawing(name: string): Drawing {
+	const size = 16;
+	const id = `user-${Date.now()}-${Math.random().toString(36).slice(2)}`; // unique across devices
+	return { id, name, width: size, height: size, shades: new Array(size * size).fill(0) };
+}
+
+// Black becomes dark, grey the hue itself and white bright.
+export async function loadTemplate(id: string): Promise<Drawing> {
+	const image = new Image();
+	image.src = `/wfc/${id}.png`;
+	await image.decode();
+	const canvas = document.createElement("canvas");
+	const width = (canvas.width = image.naturalWidth);
+	const height = (canvas.height = image.naturalHeight);
+	const context = canvas.getContext("2d")!;
+	context.fillStyle = "white"; // for the transparent parts
+	context.fillRect(0, 0, width, height);
+	context.drawImage(image, 0, 0);
+	const { data } = context.getImageData(0, 0, width, height);
+	const shades = Array.from({ length: width * height }, (_, i) => {
+		const lightness = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3 / 255;
+		return Math.round(lightness * 2); // the closest of the three
+	});
+	return { id, name: id, width, height, shades };
+}

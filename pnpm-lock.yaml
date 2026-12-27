@@ -196,6 +196,9 @@ importers:
       astro:
         specifier: ^7.5.2
         version: 7.5.3(@types/node@26.6.12)(yaml@2.9.1)
+      idb:
+        specifier: ^8.0.4
+        version: 8.0.4
       nosleep.js:
         specifier: ^0.12.0
         version: 0.12.0
@@ -1011,6 +1014,9 @@ packages:
 
   http-cache-semantics@4.3.0:
     resolution: {integrity: sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==}
+
+  idb@8.0.4:
+    resolution: {integrity: sha512-jd0ITCrN+Zah4J7R/Z2jnR3W7A4BXDAjmo62MwWuSjxCiueUAf7X5rbodEdidWzeknwXHmLpdZkoiiCppNi30Q==}
 
   iron-webcrypto@1.2.1:
     resolution: {integrity: sha512-feOM6FaSr6rEABp/eDfVseKyTMDt+KGpeB35SkVn9Tyn0CqvVsY3EwI0v5i8nMHyJnzCIQf7nsy3p41TPkJZhg==}
@@ -2362,6 +2368,8 @@ snapshots:
   html-void-elements@3.0.0: {}
 
   http-cache-semantics@4.3.0: {}
+
+  idb@8.0.4: {}
 
   iron-webcrypto@1.2.1: {}
 

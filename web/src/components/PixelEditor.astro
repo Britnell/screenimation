@@ -1,0 +1,78 @@
+---
+// Opened by scripts/paper/editor.ts, which also fills in the colours.
+---
+
+<div id="editor" role="dialog" aria-label="Pixel editor" hidden>
+    <div id="editor-drawing"><canvas></canvas></div>
+    <div id="editor-tools">
+        <button class="swatch" aria-label="Dark"></button>
+        <button class="swatch" aria-label="Normal"></button>
+        <button class="swatch" aria-label="Bright"></button>
+        <button id="editor-cancel">Cancel</button>
+        <button id="editor-done">Done</button>
+    </div>
+</div>
+
+<style>
+    #editor {
+        position: fixed;
+        top: 1rem;
+        right: 1rem;
+        bottom: 1rem;
+        left: 1rem;
+        box-sizing: border-box;
+        padding: 1rem;
+        border-radius: 1rem;
+        background: #fff;
+    }
+    #editor:not([hidden]) {
+        display: flex;
+    }
+    #editor-drawing {
+        position: relative;
+        flex: 1;
+    }
+    canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        image-rendering: pixelated;
+        cursor: crosshair;
+        touch-action: none;
+    }
+    /* Margins instead of gap, which old phones don't have for flexbox. */
+    #editor-tools {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin-left: 1rem;
+    }
+    button {
+        margin: 0.25rem;
+        padding: 0.5rem;
+        font: 1rem sans-serif;
+    }
+    .swatch {
+        width: 3rem;
+        height: 3rem;
+        padding: 0;
+        border: 3px solid #fff;
+        border-radius: 50%;
+    }
+    .swatch[aria-pressed="true"] {
+        box-shadow: 0 0 0 3px #333;
+    }
+    @media (orientation: portrait) {
+        #editor {
+            flex-direction: column;
+        }
+        #editor-tools {
+            flex-direction: row;
+            justify-content: center;
+            margin: 1rem 0 0;
+        }
+    }
+</style>

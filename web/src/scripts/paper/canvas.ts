@@ -2,6 +2,9 @@
 // patterns. Each pattern is a file in ./patterns that only chooses and draws its own scene.
 import paper from "paper";
 import { io } from "socket.io-client";
+import { loadTemplate, newDrawing, type Drawing } from "./drawing";
+import { openEditor } from "./editor";
+import { deleteDrawing, getDrawing, listDrawings, saveDrawing } from "./storage";
 
 // Top left corner and size, in CSS pixels of the shared canvas.
 export type Box = { x: number; y: number; width: number; height: number };
@@ -25,6 +28,13 @@ const layoutMap = document.querySelector<HTMLElement>("#layout")!;
 const centerMark = document.querySelector<HTMLElement>("#center")!;
 const slider = document.querySelector<HTMLInputElement>("#hue")!;
 const gridSizeSlider = document.querySelector<HTMLInputElement>("#grid-size")!;
+const drawingTools = document.querySelector<HTMLElement>("#drawing-tools")!;
+const drawingSelect = document.querySelector<HTMLSelectElement>("#drawing")!;
+const templateOptions = [...drawingSelect.options]; // the page only has the templates
+const savedGroup = document.querySelector<HTMLOptGroupElement>("#saved-drawings")!;
+const editButton = document.querySelector<HTMLButtonElement>("#edit-drawing")!;
+const newButton = document.querySelector<HTMLButtonElement>("#new-drawing")!;
+const resetButton = document.querySelector<HTMLButtonElement>("#reset-drawing")!;
 const patternSelect = document.querySelector<HTMLSelectElement>("#pattern")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 paper.setup(canvas);
@@ -36,6 +46,11 @@ let pattern = "curtain"; // chosen in the dropdown, on any screen
 let scene: Scene | null = null; // what the current pattern last chose
 export let hue = 0; // chosen with the slider, on any screen
 export let gridSize = 300; // the same, but only for arms. In CSS pixels
+// Also shared, but only for wave. Null until it has loaded.
+export let drawing: Drawing | null = null;
+loadDrawing(templateOptions[0].value)
+	.then((value) => setDrawing(drawing ?? value)) // unless the server already sent one
+	.catch((error) => console.warn("can't load the drawing", error));
 let master: string | undefined;
 let isMaster = false;
 
@@ -85,7 +100,14 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // Sent whenever a screen joins, leaves or changes size, as that can change the master.
-type State = { master?: string; pattern: string; scene: Scene | null; hue: number; gridSize: number };
+type State = {
+	master?: string;
+	pattern: string;
+	scene: Scene | null;
+	hue: number;
+	gridSize: number;
+	drawing: Drawing | null; // null until someone chooses or edits one
+};
 socket.on("state", (state: State) => {
 	master = state.master;
 	isMaster = master === socket.id;
@@ -93,6 +115,7 @@ socket.on("state", (state: State) => {
 	scene = state.scene;
 	setHue(state.hue);
 	setGridSize(state.gridSize);
+	if (state.drawing) setDrawing(state.drawing);
 });
 socket.on("scene", (value: Scene) => (scene = value));
 socket.on("pattern", (value: string) => {
@@ -101,11 +124,13 @@ socket.on("pattern", (value: string) => {
 });
 socket.on("hue", setHue);
 socket.on("gridSize", setGridSize);
+socket.on("drawing", setDrawing);
 
 function setPattern(value: string) {
 	pattern = value;
 	patternSelect.value = value;
 	gridSizeSlider.hidden = value !== "arms";
+	drawingTools.hidden = value !== "wave";
 }
 
 function setHue(value: number) {
@@ -124,13 +149,66 @@ patternSelect.addEventListener("change", () => {
 });
 // The spacebar starts the current pattern again on every screen, by choosing it once more.
 document.addEventListener("keydown", (event) => {
-	if (event.code !== "Space" || event.repeat || event.target === patternSelect) return;
+	if (event.code !== "Space" || event.repeat || event.target instanceof HTMLSelectElement) return;
 	event.preventDefault();
 	socket.emit("pattern", pattern);
 });
 // Sent when a slider is released. The server sends it back to every screen, this one too.
 slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
 gridSizeSlider.addEventListener("change", () => socket.emit("gridSize", gridSizeSlider.valueAsNumber));
+
+// The version saved on this device, or else the original template.
+async function loadDrawing(id: string): Promise<Drawing> {
+	const saved = await getDrawing(id).catch((error) => console.warn("can't read saved drawings", error));
+	return saved ?? loadTemplate(id);
+}
+
+function setDrawing(value: Drawing) {
+	drawing = value;
+	updateDrawingTools().catch((error) => console.warn("can't list the drawings", error));
+}
+
+async function updateDrawingTools() {
+	const saved = await listDrawings();
+	if (!drawing) return;
+	const { id } = drawing;
+	const isTemplate = (id: string) => templateOptions.some((option) => option.value === id);
+	const own = saved.filter((item) => !isTemplate(item.id));
+	// It can also come from another device, and then it isn't saved on this one.
+	if (!isTemplate(id) && !own.some((item) => item.id === id)) own.push(drawing);
+	savedGroup.textContent = "";
+	own.forEach((item) => savedGroup.append(new Option(item.name, item.id)));
+	drawingSelect.value = id;
+	resetButton.hidden = !isTemplate(id) || !saved.some((item) => item.id === id);
+}
+
+// Shows it on every screen, this one too.
+function shareDrawing(value: Drawing) {
+	socket.emit("drawing", value);
+	socket.emit("pattern", "wave"); // starts it again, with the new drawing
+}
+
+function editDrawing(original: Drawing) {
+	openEditor(original, hue, async (edited) => {
+		await saveDrawing(edited).catch((error) => console.warn("can't save the drawing", error));
+		shareDrawing(edited);
+	});
+}
+
+drawingSelect.addEventListener("change", async () => {
+	const id = drawingSelect.value;
+	drawingSelect.blur(); // or the spacebar would open it again
+	// One from another device isn't saved here, but then it's also the current one.
+	shareDrawing(drawing?.id === id ? drawing : await loadDrawing(id));
+});
+editButton.addEventListener("click", () => drawing && editDrawing(drawing));
+newButton.addEventListener("click", () => editDrawing(newDrawing(`Drawing ${savedGroup.children.length + 1}`)));
+resetButton.addEventListener("click", async () => {
+	if (!drawing) return;
+	const { id } = drawing;
+	await deleteDrawing(id);
+	shareDrawing(await loadTemplate(id));
+});
 
 // Tapping the canvas opens or closes the panel.
 canvas.addEventListener("click", () => {
