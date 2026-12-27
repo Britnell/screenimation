@@ -15,6 +15,7 @@ type Wave = {
 	// The part of the picture that is still needed, plus some columns that aren't in sight yet.
 	columns: Column[];
 	firstColumn: number; // how many have already been dropped on the left
+	error?: string[]; // lines to show instead, if it couldn't make a picture. Then there are no columns
 };
 
 const fillDuration = 8000; // until the last pixel appears (ms)
@@ -25,6 +26,7 @@ const lead = 300; // so every screen has the picture before it starts (ms)
 const chunk = 8; // how many columns are added at once, and the fewest to keep ready out of sight
 const workPerFrame = 4; // how long the master works on new columns in each frame (ms)
 const margin = 1000; // new columns have to arrive this long before they come into sight (ms)
+const maxFill = 1500; // how long it tries to make the first picture. The server replaces a master after 3 s (ms)
 const maxTries = 30; // then the new columns no longer have to fit
 
 // How far the picture has moved to the left, in CSS pixels.
@@ -34,6 +36,9 @@ const scrolled = (start: number, now: number) =>
 // Only on the master: the new columns it's working on.
 let extender: (ReturnType<typeof createExtender> & { drawing: Drawing; rows: number }) | null = null;
 let job: { wave: Wave; kept: number; tries: number } | null = null; // kept is how many columns it continues from
+
+// Also only on the master: how long it has been trying to make the first picture (ms).
+let trying: { drawing: Drawing; pixelSize: number; spent: number } | null = null;
 
 // Returns the picture with more columns, or null if it has enough or isn't done yet.
 function extend(wave: Wave, drawing: Drawing, width: number, now: number): Wave | null {
@@ -78,6 +83,7 @@ export const wave: Pattern<Wave> = {
 
 	next(current, now) {
 		if (!drawing) return null;
+		if (current?.error) return null; // until someone starts it again, or changes the drawing or pixel size
 		// The widest and the tallest can be different screens.
 		const width = Math.max(...layout.screens.map((screen) => screen.width));
 		const height = Math.max(...layout.screens.map((screen) => screen.height));
@@ -85,12 +91,27 @@ export const wave: Pattern<Wave> = {
 		if (current && current.columns[0].shades.length * current.cellSize >= height) {
 			return extend(current, drawing, width, now);
 		}
-		// If it gets stuck, it tries again on the next frame.
-		const columns = collapse(drawing, Math.ceil(width / pixelSize) + chunk, Math.ceil(height / pixelSize));
-		return columns && { pattern: "wave", start: now + lead, cellSize: pixelSize, columns, firstColumn: 0 };
+		// If it gets stuck, it tries again on the next frame. Noisy drawings can take far too long, so it gives up.
+		if (trying?.drawing !== drawing || trying.pixelSize !== pixelSize) trying = { drawing, pixelSize, spent: 0 };
+		const started = performance.now();
+		const deadline = started + maxFill - trying.spent;
+		const columns = collapse(drawing, Math.ceil(width / pixelSize) + chunk, Math.ceil(height / pixelSize), deadline);
+		trying.spent += performance.now() - started;
+		if (!columns && trying.spent < maxFill) return null;
+		trying = null;
+		const scene: Wave = { pattern: "wave", start: now + lead, cellSize: pixelSize, columns: columns ?? [], firstColumn: 0 };
+		if (!columns) {
+			scene.error = [
+				`"${drawing.name}" is too complex`,
+				"It has too many different details.",
+				"Try removing stray pixels,",
+				"or make the pixels larger.",
+			];
+		}
+		return scene;
 	},
 
-	draw({ start, cellSize, columns, firstColumn }, now, view) {
+	draw({ start, cellSize, columns, firstColumn, error }, now, view) {
 		background.fillColor = new paper.Color("black");
 
 		// Sharp on screens with a high pixel density too.
@@ -109,6 +130,18 @@ export const wave: Pattern<Wave> = {
 		const context = raster.context;
 		const colors = shadeColors(hue);
 		context.clearRect(0, 0, width, height);
+
+		if (error) {
+			const fontSize = Math.min(width / 18, 32 * pixelRatio);
+			context.textAlign = "center";
+			context.textBaseline = "middle";
+			error.forEach((line, i) => {
+				context.font = `${i === 0 ? "bold " : ""}${fontSize}px sans-serif`;
+				context.fillStyle = i === 0 ? "white" : "#aaa";
+				context.fillText(line, width / 2, height / 2 + (i - (error.length - 1) / 2) * fontSize * 1.5, width * 0.9);
+			});
+			return;
+		}
 
 		// Whole screen pixels, so there are no thin lines between the cells.
 		const toScreen = (cell: number) => Math.round(cell * cellSize * pixelRatio);

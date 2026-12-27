@@ -85,7 +85,8 @@ function readColumns(model: ReturnType<typeof createModel>, columns: number, row
 }
 
 // Returns null if it got stuck, which is normal now and then. Then just try again.
-export function collapse(drawing: Drawing, columns: number, rows: number): Column[] | null {
+// Also gives up at the deadline (in performance.now() time), as drawings with many different patches are slow.
+export function collapse(drawing: Drawing, columns: number, rows: number, deadline: number): Column[] | null {
 	const model = createModel(drawing, columns, rows);
 	model.initialize();
 	restart(model, drawing, columns, rows);
@@ -95,7 +96,7 @@ export function collapse(drawing: Drawing, columns: number, rows: number): Colum
 	let steps = 0;
 	const stepsPerCheck = Math.ceil((columns * rows) / maxChecks);
 	while (!model.isGenerationComplete()) {
-		if (!model.iterate(stepsPerCheck)) return null;
+		if (performance.now() > deadline || !model.iterate(stepsPerCheck)) return null;
 		const next = new Uint32Array(model.graphics().buffer); // one number for each RGBA colour
 		next.forEach((pixel, i) => {
 			if (pixel !== pixels[i]) decidedAt[i] = steps;
