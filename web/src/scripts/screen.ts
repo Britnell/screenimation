@@ -34,8 +34,10 @@ let requesting = false;
 async function applyAwake() {
 	const on = isOn("awake");
 	if (noSleep) {
-		if (on) await noSleep.enable();
-		else if (noSleep.isEnabled) noSleep.disable();
+		if (on) {
+			await noSleep.enable();
+			if (!isOn("awake")) noSleep.disable(); // switched off in the meantime
+		} else if (noSleep.isEnabled) noSleep.disable();
 		return;
 	}
 	if (!on) {

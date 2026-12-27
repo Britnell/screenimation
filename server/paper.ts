@@ -8,6 +8,7 @@ type Position = { x: number; y: number };
 // Top left corner and size on the shared canvas, both in CSS pixels for now. Y goes down.
 type Screen = Size & Position;
 
+const maxSilence = 120_000; // ms
 const maxSavedPositions = 100; // every new tab adds one
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -56,6 +57,7 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
   // The master makes the random choices for each curtain or ripple. The server only keeps
   // the latest ones, for screens that join later and for the next master.
   let scene: unknown = null;
+  let sceneTime = 0; // when it came in
   // The drawing for the wave animation. Until someone chooses or edits one, screens use the default one.
   let drawing: unknown = isObject(saved.drawing) && Array.isArray(saved.drawing.shades) ? saved.drawing : null;
 
@@ -118,7 +120,8 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
       if (stalled.has(id)) continue;
       if (!master || area(id) > area(master)) master = id;
     }
-    if (!master && scene) startRun();
+    // Masters send something at least every 20 seconds, so after a longer silence this computer has been asleep.
+    if (scene && (!master || Date.now() - sceneTime > maxSilence)) startRun();
     // For daylight, how many minutes the server's time zone is ahead of UTC.
     const utcOffset = -new Date().getTimezoneOffset();
     paper.emit("state", { master, pattern, run, scene, settings, drawing, utcOffset });
@@ -206,6 +209,8 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
       if (isStrings(names)) patterns = names;
       // A saved pattern may no longer exist. If there's a scene, then the master does know it.
       if (!scene && patterns.length && !patterns.includes(pattern)) show(patterns[0]);
+      // After a lost connection, the old one can seem alive for a while. It can't be the master.
+      for (const [id, other] of tabs) if (other === tab && id !== socket.id) stalled.add(id);
       tabs.set(socket.id, tab);
       const { x, y } = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
       place(socket.id, { x, y, width, height });
@@ -237,13 +242,14 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
       // A screen may still send this just after losing the master role or a pattern change.
       if (socket.id !== master || sceneRun !== run) return;
       scene = value;
+      sceneTime = Date.now();
       watchMaster();
       socket.broadcast.emit("scene", scene, run);
     });
 
     // Choosing the current pattern again starts it again.
     socket.on("pattern", (value: unknown) => {
-      if (typeof value !== "string") return;
+      if (typeof value !== "string" || !value) return; // empty if the page was still loading
       // Whoever chooses something wants to see it, so wake up.
       if (settings.sleepAt !== null && Date.now() >= settings.sleepAt) changeSettings({ sleepAt: null });
       show(value);

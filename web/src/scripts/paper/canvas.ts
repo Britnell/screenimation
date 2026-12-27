@@ -29,6 +29,15 @@ export type Pattern<S extends Scene> = {
 	draw(scene: S, now: number, view: Box): void;
 };
 
+// Chrome only has this since version 92, and some patterns use it.
+if (!Array.prototype.at) {
+	Object.defineProperty(Array.prototype, "at", {
+		value(this: unknown[], index: number) {
+			return this[index < 0 ? this.length + index : index];
+		},
+	});
+}
+
 const stage = document.querySelector<HTMLElement>("#stage")!; // both canvases, to dim them together
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 paper.setup(canvas);
@@ -69,8 +78,11 @@ let patterns: Pattern<any>[] = [];
 let clockOffset: number | null = null;
 export const serverTime = () => performance.now() + clockOffset!;
 
+const syncInterval = 60_000; // clocks drift apart by a second or more per day (ms)
+
 async function syncClock() {
 	let fastest = Infinity;
+	let offset = 0;
 	for (let i = 0; i < 8; i++) {
 		const sent = performance.now();
 		const time: number = await socket.emitWithAck("time");
@@ -78,10 +90,20 @@ async function syncClock() {
 		// The fastest reply is the most accurate. Assume half of it was the way back.
 		if (roundTrip < fastest) {
 			fastest = roundTrip;
-			clockOffset = time + roundTrip / 2 - performance.now();
+			offset = time + roundTrip / 2 - performance.now();
 		}
 	}
+	if (clockOffset !== null) {
+		const change = Math.abs(offset - clockOffset);
+		if (change <= fastest / 2) return; // it can't be measured more precisely, so don't make the picture jump
+		// This device or the server was asleep. Catching up would take long, so the master starts with a new scene.
+		if (change > 60_000 && isMaster) scene = null;
+	}
+	clockOffset = offset;
 }
+window.setInterval(() => {
+	if (socket.connected && !document.hidden) syncClock().catch(console.warn);
+}, syncInterval);
 
 // Lets the server put this screen back in its place after a reload.
 const tab = sessionStorage.getItem("tab") ?? Math.random().toString(36).slice(2);
@@ -137,7 +159,8 @@ socket.on("state", (state: State) => {
 	isMaster = master === socket.id;
 	utcOffset = state.utcOffset;
 	if (state.drawing) setDrawing(state.drawing);
-	setSettings(state.settings);
+	received = state.settings;
+	setSettings(received);
 	setPattern(state.pattern, state.run);
 	scene = state.scene;
 });
@@ -145,7 +168,10 @@ socket.on("pattern", setPattern);
 socket.on("scene", (value: Scene, sceneRun: number) => {
 	if (sceneRun === run) scene = value;
 });
-socket.on("settings", setSettings);
+socket.on("settings", (value: Settings) => {
+	received = value;
+	setSettings(value);
+});
 socket.on("drawing", setDrawing);
 socket.on("identify", setIdentifying);
 // Sent right after "state", so the master is already up to date.
@@ -186,6 +212,7 @@ loadDrawing(canvas.dataset.drawing!)
 const sendInterval = 100; // ms
 let unsent: Partial<Settings> = {};
 let unconfirmed: Partial<Settings> = {}; // also the ones that were sent. Newer than what the server sends back
+let received = settings; // what the server last sent
 let sendTimer: number | undefined;
 
 export function changeSettings(changes: Partial<Settings>) {
@@ -200,7 +227,9 @@ function sendSettings() {
 	if (!Object.keys(unsent).length) return;
 	const sent = unconfirmed;
 	socket.emit("settings", unsent, () => {
-		if (unconfirmed === sent) unconfirmed = {}; // or else there has been another change since
+		if (unconfirmed !== sent) return; // there has been another change since
+		unconfirmed = {};
+		setSettings(received); // another device may have changed one of them in the meantime
 	});
 	unsent = {};
 	sendTimer = window.setTimeout(sendSettings, sendInterval);
@@ -291,6 +320,8 @@ function updateColor(now: number) {
 	return brightness;
 }
 
+const resendInterval = 20_000; // the server replaces a master after a minute of silence (ms)
+
 // The names have to be known before the server is, so call this right after loading.
 export function play(all: Pattern<any>[]) {
 	patterns = all;
@@ -299,16 +330,20 @@ export function play(all: Pattern<any>[]) {
 	let offset: { x: number; y: number } | null = null;
 	// What is on screen. The previous run keeps moving until the first scene of the next one is here.
 	let shown: { scene: Scene; run: number } | null = null;
+	let sentAt = 0; // when this screen last sent a scene
 
 	paper.view.onFrame = () => {
 		if (clockOffset === null) return;
 		const now = serverTime();
 		const brightness = updateColor(now);
 		if (isMaster && layout.screens.length) {
-			const next = find(pattern)?.next(scene, now);
-			if (next) {
-				scene = next;
+			const current = find(pattern);
+			const next = current?.next(scene, now);
+			if (next) scene = next;
+			// Some scenes last for minutes. Sending them again shows the server that the master still works.
+			if (next || (current && scene && performance.now() > sentAt + resendInterval)) {
 				socket.emit("scene", scene, run);
+				sentAt = performance.now();
 			}
 		}
 

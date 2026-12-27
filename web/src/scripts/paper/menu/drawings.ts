@@ -22,7 +22,11 @@ let outdated = true; // whether the list may have changed since it was last show
 
 // Call this when the drawings come into view.
 export function showDrawings() {
-	if (outdated) update().catch(warn);
+	if (outdated)
+		update().catch((error) => {
+			outdated = true; // tries again next time
+			warn(error);
+		});
 	else colorThumbnails();
 }
 

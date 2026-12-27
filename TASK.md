@@ -33,7 +33,7 @@ Working notes for the current big task, so work can continue after a context res
   - All 12 are finished, reviewed and in the catalog
 - [x] Add the new patterns to `catalog.ts`, with preview images
 - [x] Update `AGENTS.md`, run all 19 patterns and automatic shuffle in the simulator
-- [ ] Code review by a fresh subagent (running), then the final build and summary
+- [x] Code review by a fresh subagent, nine bugs fixed. Build, type check and simulator pass
 
 ## Testing without a server
 
@@ -47,3 +47,5 @@ Working notes for the current big task, so work can continue after a context res
 - The sync update reloaded their server once, which reset hue, sizes and screen positions (they were only in memory). From now on they're saved.
 - Wave still fills up from black, so it can be dark for a few seconds after switching to it. Not changed, as existing animations stay as they are.
 - Nothing has been tested on a real old phone.
+- `pnpm build` puts syntax back that needs Chrome 85 (`??=`), whatever the es2019 target says. `pnpm dev` is fine.
+- Known and left: daylight is an hour off after a clock change until a screen joins or resizes.

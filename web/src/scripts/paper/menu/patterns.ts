@@ -12,6 +12,7 @@ const options = find("#pattern-options");
 const pixelSize = find<HTMLInputElement>("#pixel-size");
 const gridSize = find<HTMLInputElement>("#grid-size");
 
+let resizing = false; // while the pixel size is dragged, so changes from other devices don't move it back
 let tapped = ""; // the tile that was just tapped here, until its options are shown
 const tiles = new Map<string, HTMLButtonElement>();
 for (const { pattern: item, label, kind } of catalog) {
@@ -74,7 +75,7 @@ export function scrollToCurrent() {
 }
 
 function showSettings() {
-	setSlider(pixelSize, settings.pixelSize);
+	if (!resizing) setSlider(pixelSize, settings.pixelSize);
 	setSlider(gridSize, settings.gridSize);
 	const count = catalog.filter((entry) => !settings.shuffleSkip.includes(entry.pattern.name)).length;
 	find("#shuffle-pick").textContent =
@@ -118,7 +119,12 @@ find("#pick-all").addEventListener("click", () => changeSettings({ shuffleSkip: 
 find("#shuffle-shorter").addEventListener("click", () => changeShuffleTime(-1));
 find("#shuffle-longer").addEventListener("click", () => changeShuffleTime(1));
 gridSize.addEventListener("input", () => changeSettings({ gridSize: gridSize.valueAsNumber }));
-pixelSize.addEventListener("input", () => setSlider(pixelSize, pixelSize.valueAsNumber));
+pixelSize.addEventListener("input", () => {
+	resizing = true;
+	setSlider(pixelSize, pixelSize.valueAsNumber);
+});
+for (const event of ["change", "pointerup", "pointercancel"])
+	pixelSize.addEventListener(event, () => (resizing = false));
 // Only when it's released, because wave has to start again.
 pixelSize.addEventListener("change", () => {
 	changeSettings({ pixelSize: pixelSize.valueAsNumber });
