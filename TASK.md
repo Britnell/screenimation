@@ -1,0 +1,39 @@
+# Task: impress me
+
+Working notes for the current big task, so work can continue after a context reset. General goals of the project are in `SPEC.md`.
+
+## Rules
+
+- Work on the local branch `impress-me`. Commit in small steps. Never push.
+- The orchestrator divides the work and hands it to subagents. Subagents don't commit; the orchestrator reviews and commits.
+- Don't start dev servers. The user's own run on ports 3000 and 4321, from this same folder, so keep the app working.
+- Don't change existing animations, and don't delete any. Wave, maze and arms are the favourites, gates is liked too.
+- Quality over quantity: leave out animations that aren't good.
+- No time limit. Work until the list is done.
+
+## Request
+
+1. Much better menu, designed for touch, usable from any device. Full screen and stay awake go in it too.
+2. About 8 new animations that repeat on every screen (at least 6 new in total).
+3. About 4 new animations that are one big picture across all screens, like ripples. The hard bonus.
+4. Shuffle, with seamless transitions between animations.
+5. Colour modes: own colour, daylight (blue, cool white, neutral white, warm white, orange, red and really dark in the evening), and maybe another.
+6. Palette: central hue, a light and a dark variation, maybe an even lighter and darker one, plus an accent with a slightly different hue.
+7. `SPEC.md`: the goals and preferences that weren't written down anywhere.
+8. Other missing features where they make sense. Surprise.
+
+## Plan
+
+- [x] Shared base: `palette()` and `setTone()` in `color.ts`, `settings.ts`, `catalog.ts`, `surface.ts`
+- [x] Offline renderer (below)
+- [ ] Server and sync: one `settings` event, saved to disk, shuffle, colour modes, brightness, sleep timer, crossfade
+- [ ] Menu: patterns with previews, colour, screens, this device
+- [ ] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
+- [ ] Across screens: gears, koi, tracks, metro
+- [ ] Add the new patterns to `catalog.ts`, with preview images
+- [ ] Review everything together, format, build, update `AGENTS.md`
+
+## Testing without a server
+
+`/private/tmp/claude-501/s/044038515960/scratchpad/sim/render.mjs` runs a pattern on several simulated phones in headless Chromium and writes a contact sheet:
+`node render.mjs maze --layout phones --times 1,20,60 --seed 2 --hue 210`. It's temporary, so it may be gone.

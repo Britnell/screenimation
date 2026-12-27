@@ -11,11 +11,15 @@ const minBrightnessStep = 0.1;
 
 export const random = (min: number, max: number) => min + Math.random() * (max - min);
 
+// Applies to every colour, on top of the hue. Set by the canvas, from the colour mode.
+let tone = { saturation: 1, accent: 40 };
+export const setTone = (value: typeof tone) => (tone = value);
+
 export function shadeOf(hue: number, shade: number): Color {
 	const mix = (from: number, to: number) => from + (to - from) * shade;
 	return {
 		hue: (hue + mix(dark.hueShift, light.hueShift)) % 360,
-		saturation: mix(dark.saturation, light.saturation),
+		saturation: mix(dark.saturation, light.saturation) * tone.saturation, // lower for the whites of daylight
 		brightness: mix(dark.brightness, light.brightness),
 	};
 }
@@ -34,4 +38,28 @@ export function colorVariation(hue: number, previous = baseColor(hue)): Color {
 	do next = shadeOf(hue, Math.random());
 	while (Math.abs(next.brightness - previous.brightness) < minBrightnessStep);
 	return next;
+}
+
+// Any CSS colour, for drawing without Paper.js. Paper.js accepts them too.
+export function toCss({ hue, saturation, brightness }: Color, alpha = 1) {
+	const lightness = brightness * (1 - saturation / 2);
+	const range = Math.min(lightness, 1 - lightness);
+	const hslSaturation = range ? (brightness - lightness) / range : 0;
+	const wrapped = ((hue % 360) + 360) % 360;
+	return `hsla(${wrapped.toFixed(1)}, ${(hslSaturation * 100).toFixed(1)}%, ${(lightness * 100).toFixed(1)}%, ${alpha})`;
+}
+
+// The fixed colours that patterns draw with, as CSS colours. Mostly the hue itself, from dark to light.
+// The accent has a slightly different hue. Use it for small parts, so the room keeps one main colour.
+export function palette(hue: number) {
+	const accentHue = hue + tone.accent;
+	return {
+		darkest: toCss({ ...shadeOf(hue, 0), brightness: 0.45 }),
+		darker: toCss(shadeOf(hue, 0.25)),
+		base: toCss(shadeOf(hue, 0.5)),
+		lighter: toCss(shadeOf(hue, 0.75)),
+		lightest: toCss({ ...shadeOf(hue, 1), saturation: 0.5 * tone.saturation }),
+		accent: toCss(shadeOf(accentHue, 0.6)),
+		accentDarker: toCss(shadeOf(accentHue, 0.15)),
+	};
 }
