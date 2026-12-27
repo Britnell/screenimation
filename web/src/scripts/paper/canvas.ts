@@ -35,6 +35,7 @@ const savedGroup = document.querySelector<HTMLOptGroupElement>("#saved-drawings"
 const editButton = document.querySelector<HTMLButtonElement>("#edit-drawing")!;
 const newButton = document.querySelector<HTMLButtonElement>("#new-drawing")!;
 const resetButton = document.querySelector<HTMLButtonElement>("#reset-drawing")!;
+const deleteButton = document.querySelector<HTMLButtonElement>("#delete-drawing")!;
 const patternSelect = document.querySelector<HTMLSelectElement>("#pattern")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 paper.setup(canvas);
@@ -179,7 +180,9 @@ async function updateDrawingTools() {
 	savedGroup.textContent = "";
 	own.forEach((item) => savedGroup.append(new Option(item.name, item.id)));
 	drawingSelect.value = id;
-	resetButton.hidden = !isTemplate(id) || !saved.some((item) => item.id === id);
+	const isSaved = saved.some((item) => item.id === id);
+	resetButton.hidden = !isSaved || !isTemplate(id);
+	deleteButton.hidden = !isSaved || isTemplate(id);
 }
 
 // Shows it on every screen, this one too.
@@ -202,12 +205,21 @@ drawingSelect.addEventListener("change", async () => {
 	shareDrawing(drawing?.id === id ? drawing : await loadDrawing(id));
 });
 editButton.addEventListener("click", () => drawing && editDrawing(drawing));
-newButton.addEventListener("click", () => editDrawing(newDrawing(`Drawing ${savedGroup.children.length + 1}`)));
+newButton.addEventListener("click", () => {
+	// One more than the highest, as earlier ones can be deleted.
+	const numbers = [...savedGroup.children].map((option) => Number(option.textContent!.replace("Drawing ", "")));
+	editDrawing(newDrawing(`Drawing ${Math.max(0, ...numbers) + 1}`));
+});
 resetButton.addEventListener("click", async () => {
 	if (!drawing) return;
 	const { id } = drawing;
 	await deleteDrawing(id);
 	shareDrawing(await loadTemplate(id));
+});
+deleteButton.addEventListener("click", async () => {
+	if (!drawing || !confirm(`Delete ${drawing.name}?`)) return;
+	await deleteDrawing(drawing.id);
+	shareDrawing(await loadDrawing(templateOptions[0].value));
 });
 
 // Tapping the canvas opens or closes the panel.
