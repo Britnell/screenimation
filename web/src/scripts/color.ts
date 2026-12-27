@@ -18,7 +18,7 @@ export const setTone = (value: typeof tone) => (tone = value);
 export function shadeOf(hue: number, shade: number): Color {
 	const mix = (from: number, to: number) => from + (to - from) * shade;
 	return {
-		hue: (hue + mix(dark.hueShift, light.hueShift)) % 360,
+		hue: (((hue + mix(dark.hueShift, light.hueShift)) % 360) + 360) % 360,
 		saturation: mix(dark.saturation, light.saturation) * tone.saturation, // lower for the whites of daylight
 		brightness: mix(dark.brightness, light.brightness),
 	};
@@ -49,10 +49,18 @@ export function toCss({ hue, saturation, brightness }: Color, alpha = 1) {
 	return `hsla(${wrapped.toFixed(1)}, ${(hslSaturation * 100).toFixed(1)}%, ${(lightness * 100).toFixed(1)}%, ${alpha})`;
 }
 
+// Which way the accent lies from a hue, from -1 to 1. Next to orange and yellow it would be a harsh lime green, so there
+// it's on the red side instead. It changes gradually, as the hue can drift.
+function accentSide(hue: number) {
+	const wrapped = ((hue % 360) + 360) % 360;
+	const towards = (from: number, to: number) => Math.min(Math.max((wrapped - from) / (to - from), 0), 1);
+	return 1 - 2 * towards(5, 25) + 2 * towards(75, 105);
+}
+
 // The fixed colours that patterns draw with, as CSS colours. Mostly the hue itself, from dark to light.
 // The accent has a slightly different hue. Use it for small parts, so the room keeps one main colour.
 export function palette(hue: number) {
-	const accentHue = hue + tone.accent;
+	const accentHue = hue + tone.accent * accentSide(hue);
 	return {
 		darkest: toCss({ ...shadeOf(hue, 0), brightness: 0.45 }),
 		darker: toCss(shadeOf(hue, 0.25)),
