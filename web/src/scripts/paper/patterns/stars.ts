@@ -86,6 +86,8 @@ const pointLength = 1.25; // how far the points of a growing layer stick out, as
 const growSpeed = 55; // of a new layer, in pixels per second
 
 const surface = createSurface();
+// Where a growing layer is drawn before it's cut out. Clipping every shape instead is much slower.
+const cutout = document.createElement("canvas").getContext("2d")!;
 
 const clamp = (value: number) => Math.min(Math.max(value, 0), 1);
 const ease = (progress: number) => (1 - Math.cos(clamp(progress) * Math.PI)) / 2;
@@ -236,8 +238,32 @@ function halfBand(edge: Point, meeting: Point, middle: Point, fullWidth: number,
 	return strip(edge, meeting, width, extra, -extra, longer);
 }
 
+// Draws two halves of a band as one shape where they meet at an edge. Drawing half as many shapes is a lot faster.
+function join(first: Shape, second: Shape): Shape {
+	if (!first.length || !second.length) return first.length ? first : second;
+	const [startLeft, endLeft, endRight, startRight] = first;
+	const [otherStartLeft, otherEndLeft, otherEndRight, otherStartRight] = second;
+	// The second half points the other way, so its left side continues the right side of the first one. In between,
+	// the wider half counts the most, as the other one is about to disappear.
+	const width = distance(startLeft, startRight) ** 2;
+	const otherWidth = distance(otherStartLeft, otherStartRight) ** 2;
+	const amount = otherWidth / (width + otherWidth);
+	return [
+		mixPoints(startLeft, otherStartRight, amount),
+		endLeft,
+		endRight,
+		mixPoints(startRight, otherStartLeft, amount),
+		otherEndLeft,
+		otherEndRight,
+	];
+}
+
+// To find what belongs together: the same for points in the same place, despite rounding errors. The offset is there
+// because places are often exactly halfway two pixels, where those errors would matter.
+const keyOf = (x: number, y: number) => Math.round(x + 0.13) * 100_000 + Math.round(y + 0.13);
+
 // One by one, because that's faster than all of them in one path.
-function fill(context: CanvasRenderingContext2D, shapes: Shape[], color: string) {
+function fill(context: CanvasRenderingContext2D, shapes: Iterable<Shape>, color: string) {
 	context.fillStyle = color;
 	for (const shape of shapes) {
 		context.beginPath();
@@ -257,18 +283,19 @@ function drawLayer(
 	to: number,
 ) {
 	const colors = palette(hue);
-	// A light and a dark half for every point of a star, for each of the three kinds of stars.
-	const facets = [
-		[colors.lighter, colors.base],
-		[colors.accent, colors.accent],
-		[colors.lighter, colors.base],
-	].map((pair) => pair.map((color) => ({ color, shapes: [] as Shape[] })));
-	// The same with the shades swapped. The accent star has only one shade, so it doesn't get one.
-	const inner = facets.map((pair) => [...pair].reverse().map(({ color }) => ({ color, shapes: [] as Shape[] })));
-	// Bands in the order they're drawn. Halves that go under another one where they start, and those that go over it.
+	// The light parts of stars, together for every star, so there are no thin lines between them. By the place of its
+	// middle, for each of the three kinds of stars.
+	const starParts = [new Map<number, Shape[]>(), new Map<number, Shape[]>(), new Map<number, Shape[]>()];
+	const dark: Shape[] = []; // parts of stars on top of that
+	// Bands in the order they're drawn. Those that go under another one at an edge, and those that go over it. By the
+	// place of the edge, to find both halves of a band.
 	const closing = { outlines: [] as Shape[], bands: [] as Shape[] }; // see below
-	const under = { outlines: [] as Shape[], bands: [] as Shape[] };
-	const over = { outlines: [] as Shape[], bands: [] as Shape[] };
+	const under = { outlines: new Map<number, Shape>(), bands: new Map<number, Shape>() };
+	const over = { outlines: new Map<number, Shape>(), bands: new Map<number, Shape>() };
+	const addHalf = (halves: Map<number, Shape>, key: number, half: Shape) => {
+		const other = halves.get(key);
+		halves.set(key, other ? join(other, half) : half);
+	};
 	const zoom = valueAt(scene.zoom, now);
 	const turn = (valueAt(scene.turn, now) * Math.PI) / 180;
 	const band = valueAt(scene.band, now);
@@ -295,9 +322,14 @@ function drawLayer(
 		const growth = edges.map((edge) =>
 			ease((distance(corner, edge) - edgeGrowth.none) / (edgeGrowth.full - edgeGrowth.none)),
 		);
+		const sides = corners.map((_, i) => {
+			const [a, b] = [corners[(i + 1) % 3], corners[(i + 2) % 3]];
+			return keyOf((a.x + b.x) / 2, (a.y + b.y) / 2);
+		});
 		corners.forEach((middle, i) => {
 			const [left, right] = [(i + 1) % 3, (i + 2) % 3];
 			const meeting = meetingPoint(corner, middle, [edges[left], edges[right]], angle);
+			const tips: Point[] = [];
 			for (const side of [left, right]) {
 				const edge = edges[side];
 				const width = band * growth[side];
@@ -311,28 +343,45 @@ function drawLayer(
 					closing.outlines.push(strip(base, meeting, closed + 2 * Math.min(outline, closed / 2), 0, 0, 0));
 					closing.bands.push(strip(base, meeting, closed, closed / 4, closed / 4, seam));
 				}
-				facets[i][isLight ? 0 : 1].shapes.push([middle, tip, meeting]);
-				if (i !== 1)
-					inner[i][isLight ? 0 : 1].shapes.push([
-						middle,
-						mixPoints(middle, tip, innerStar),
-						mixPoints(middle, meeting, innerStar),
-					]);
+				tips.push(tip);
+				// Every point of a star has a light and a dark half, and the other way round in the star inside it. The
+				// accent star has only one shade.
+				if (i !== 1) {
+					const innerTip = mixPoints(middle, tip, innerStar);
+					const innerMeeting = mixPoints(middle, meeting, innerStar);
+					dark.push(isLight ? [middle, innerTip, innerMeeting] : [innerTip, tip, meeting, innerMeeting]);
+				}
 				// Bands take turns going over and under, because two that meet lean opposite ways at their edges.
 				const { outlines, bands } = isLight ? over : under;
-				outlines.push(halfBand(edge, meeting, middle, width + border, 0));
-				bands.push(halfBand(edge, meeting, middle, width, seam));
+				addHalf(outlines, sides[side], halfBand(edge, meeting, middle, width + border, 0));
+				addHalf(bands, sides[side], halfBand(edge, meeting, middle, width, seam));
 			}
+			const key = keyOf(middle.x, middle.y);
+			const part = [middle, tips[0], meeting, tips[1]];
+			if (mirrored) part.reverse(); // all parts of a path have to go the same way round
+			if (!starParts[i].has(key)) starParts[i].set(key, []);
+			starParts[i].get(key)!.push(part);
 		});
 	}
 
 	const reach = Math.hypot(view.width, view.height);
 	context.fillStyle = colors.darker;
 	context.fillRect(-reach, -reach, reach * 2, reach * 2);
-	[...facets, ...inner].forEach((pair) => pair.forEach(({ shapes, color }) => fill(context, shapes, color)));
+	starParts.forEach((stars, i) => {
+		context.fillStyle = i === 1 ? colors.accent : colors.lighter;
+		for (const parts of stars.values()) {
+			context.beginPath();
+			for (const part of parts) {
+				part.forEach(({ x, y }, j) => (j ? context.lineTo(x, y) : context.moveTo(x, y)));
+				context.closePath();
+			}
+			context.fill();
+		}
+	});
+	fill(context, dark, colors.base);
 	for (const { outlines, bands } of [closing, under, over]) {
-		fill(context, outlines, colors.darkest);
-		fill(context, bands, colors.lightest);
+		fill(context, outlines.values(), colors.darkest);
+		fill(context, bands.values(), colors.lightest);
 	}
 }
 
@@ -362,16 +411,23 @@ function draw(scene: Stars, now: number, view: Box) {
 		const radius = radii[i];
 		const covered = radii[i + 1] ?? 0; // by the next layer
 		if (radius <= 0 || covered >= reach) return;
+		if (radius >= reach) return drawLayer(context, layer, scene, now, view, covered, Infinity);
+		const star = growingStar(symmetries[layer.symmetry].folds, radius, turn);
+		context.lineJoin = "round";
+		context.strokeStyle = colors.darkest;
+		context.lineWidth = 24;
+		context.stroke(star);
+		const { width, height } = context.canvas;
+		if (cutout.canvas.width !== width || cutout.canvas.height !== height)
+			Object.assign(cutout.canvas, { width, height });
+		cutout.setTransform(context.getTransform());
+		drawLayer(cutout, layer, scene, now, view, covered, radius * pointLength);
+		cutout.globalCompositeOperation = "destination-in";
+		cutout.fill(star);
+		cutout.globalCompositeOperation = "source-over";
 		context.save();
-		if (radius < reach) {
-			const star = growingStar(symmetries[layer.symmetry].folds, radius, turn);
-			context.lineJoin = "round";
-			context.strokeStyle = colors.darkest;
-			context.lineWidth = 24;
-			context.stroke(star);
-			context.clip(star);
-		}
-		drawLayer(context, layer, scene, now, view, covered, radius * pointLength);
+		context.setTransform(1, 0, 0, 1, 0, 0);
+		context.drawImage(cutout.canvas, 0, 0);
 		context.restore();
 	});
 	context.restore();

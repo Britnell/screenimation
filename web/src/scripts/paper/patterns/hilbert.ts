@@ -1,8 +1,8 @@
 // One thick line that never crosses itself and passes through every part of the screen: a space-filling curve.
 // It follows a large Moore curve (a Hilbert curve that closes into a loop), which visits every square of a coarse grid.
 // Inside every square, the line folds up into a smaller figure, such as a hairpin, an S or a comb. All squares slowly
-// refold into the next figure, the ones in the middle first. As the line gets longer it also gets thinner, so it always
-// covers the same share of the screen. Meanwhile, bands of colour crawl along it.
+// refold into the next figure, the ones in the middle first. As the line gets longer it also gets thinner, so it covers
+// about the same share of the screen and never touches itself. Meanwhile, bands of colour crawl along it.
 // The view very slowly wanders over the curve, so it keeps passing new parts.
 // Every screen shows its own curve around its own middle.
 import paper from "paper";
@@ -27,7 +27,7 @@ type Hilbert = {
 const squareSize = 144; // of the coarse grid, in CSS pixels
 const order = 5; // the coarse grid has 2 ** order squares across. Enough for the largest screens
 const lineWidth = 0.7; // as a fraction of the distance between two parts of the line
-const pause = { min: 2500, max: 6000 }; // between figures (ms). Also gives every screen time to receive the next one
+const pause = { min: 1500, max: 4000 }; // between figures (ms). Also gives every screen time to receive the next one
 const folding = { min: 8000, max: 13_000 }; // ms
 const lag = 7; // how much later a square refolds for every pixel from the middle (ms)
 const maxLag = 6000; // ms
@@ -50,6 +50,19 @@ const figures: Record<string, Figure> = {
 	hilbert: figure(4, "00 10 11 01 02 03 13 12 22 23 33 32 31 21 20 30"),
 	comb: figure(4, "00 01 02 03 13 12 11 10 20 21 22 23 33 32 31 30"),
 };
+
+// Which figures can turn into each other, in both directions. With other pairs, parts of the line would run into each
+// other on the way, so those go through a figure in between.
+// Narrowing is how much thinner the line gets halfway, as a fraction, where its parts come closer together there.
+const refolds = [
+	{ pair: ["dot", "hairpin"], narrowing: 0.1 },
+	{ pair: ["hairpin", "snake"], narrowing: 0.1 },
+	{ pair: ["hairpin", "hook"], narrowing: 0.1 },
+	{ pair: ["hairpin", "hilbert"], narrowing: 0.15 },
+	{ pair: ["snake", "hook"], narrowing: 0.2 },
+	{ pair: ["hilbert", "comb"], narrowing: 0.3 },
+];
+const widthLead = 0.45; // how much earlier than the folds the line gets thinner, or later it gets thicker, as a fraction
 
 const samples = 32; // points along the line in every square
 const smallestStep = 0.001; // along the line, in squares. Keeps rounding errors from getting stuck at the end of a band
@@ -131,21 +144,27 @@ function middlesOf({ x, y, across, down }: Square, name: string): Point[] {
 
 const widthOf = (name: string) => (lineWidth * squareSize) / figures[name].size;
 
+// How thick the line is at any moment between two figures. It makes room before new folds appear, and only gets thicker
+// once old ones have opened up.
+function widthBetween(from: string, to: string, time: number) {
+	const { narrowing } = refolds.find(({ pair }) => pair.includes(from) && pair.includes(to))!;
+	const [before, after] = [widthOf(from), widthOf(to)];
+	const stretched = time * (1 + widthLead);
+	const width = mix(before, after, ease(after < before ? stretched : stretched - widthLead));
+	return width * (1 - narrowing * Math.sin(clamp(time) * Math.PI) ** 2);
+}
+
 // A point of the line, with how thick the line is there.
 type Vertex = Point & { width: number };
 
 // Every point of the line moves straight from its place in one figure to its place in the next.
-function verticesOf(index: number, scene: Hilbert, now: number, middle: Point): Vertex[] {
-	const to = lineThrough(index, scene.to);
-	const [fromWidth, toWidth] = [widthOf(scene.from), widthOf(scene.to)];
-	return lineThrough(index, scene.from).map((from, i) => {
-		const late = Math.min(Math.hypot(to[i].x - middle.x, to[i].y - middle.y) * lag, maxLag);
-		const progress = ease((now - scene.start - late) / scene.duration);
-		return {
-			x: mix(from.x, to[i].x, progress),
-			y: mix(from.y, to[i].y, progress),
-			width: mix(fromWidth, toWidth, progress),
-		};
+function verticesOf(index: number, { from, to, start, duration }: Hilbert, now: number, middle: Point): Vertex[] {
+	const ends = lineThrough(index, to);
+	return lineThrough(index, from).map((point, i) => {
+		const end = ends[i];
+		const late = Math.min(Math.hypot(end.x - middle.x, end.y - middle.y) * lag, maxLag);
+		const time = (now - start - late) / duration;
+		return { ...between(point, end, ease(time)), width: widthBetween(from, to, time) };
 	});
 }
 
@@ -227,11 +246,14 @@ function randomBands(): Band[] {
 	return [...bands, { color: "accent", length: random(0.8, 1.6) }];
 }
 
-function nextFigure(from: string, now: number) {
-	const others = Object.keys(figures).filter((name) => name !== from);
+// Doesn't go straight back to the figure before, unless there's no other way.
+function nextFigure(from: string, before: string, now: number) {
+	const options = refolds.filter(({ pair }) => pair.includes(from)).map(({ pair: [a, b] }) => (a === from ? b : a));
+	const others = options.filter((name) => name !== before);
+	const choices = others.length ? others : options;
 	return {
 		from,
-		to: others[Math.floor(Math.random() * others.length)],
+		to: choices[Math.floor(Math.random() * choices.length)],
 		start: now + random(pause.min, pause.max),
 		duration: random(folding.min, folding.max),
 	};
@@ -260,7 +282,7 @@ export const hilbert: Pattern<Hilbert> = {
 		if (!current) {
 			return {
 				pattern: "hilbert",
-				...nextFigure("dot", now),
+				...nextFigure("dot", "", now),
 				bands: randomBands(),
 				speed: random(speeds.min, speeds.max),
 				pan: nextPan(randomPlace(), now),
@@ -269,7 +291,7 @@ export const hilbert: Pattern<Hilbert> = {
 		const { pan } = current;
 		if (now >= pan.start + pan.duration) return { ...current, pan: nextPan(pan.to, now) };
 		if (now < current.start + current.duration + latest()) return null;
-		return { ...current, ...nextFigure(current.to, now) };
+		return { ...current, ...nextFigure(current.to, current.from, now) };
 	},
 
 	draw,
