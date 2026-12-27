@@ -1,0 +1,245 @@
+---
+// The gallery. The script adds a tile for every pattern in the catalog, and puts the options below the chosen one.
+import Icon from "../Icon.astro";
+
+interface Props {
+	templates: string[];
+}
+---
+
+<div id="shuffle-options" hidden>
+	<div id="shuffle-time" role="group" aria-label="How long each pattern stays">
+		<button id="shuffle-shorter" class="round" aria-label="Shorter">
+			<Icon name="minus" />
+		</button>
+		<span id="shuffle-minutes" aria-live="polite"></span>
+		<button id="shuffle-longer" class="round" aria-label="Longer">
+			<Icon name="plus" />
+		</button>
+	</div>
+	<button id="shuffle-pick" class="pill"></button>
+</div>
+<div id="pick-bar" hidden>
+	<p>Tap to leave out</p>
+	<button id="pick-all" class="pill">
+		All
+	</button>
+	<button id="pick-done" class="pill bright">
+		Done
+	</button>
+</div>
+
+<h3>
+	On every screen <span>each shows its own</span>
+</h3>
+<div id="tiles-each" class="tiles"></div>
+<h3>
+	Across all screens <span>one big picture</span>
+</h3>
+<div id="tiles-across" class="tiles"></div>
+
+<div id="pattern-options" hidden data-templates={JSON.stringify(Astro.props.templates)}>
+	<div id="drawing-tools">
+		<div id="drawings" role="group" aria-label="Drawing">
+			<button id="new-drawing" aria-label="New drawing">
+				<Icon name="plus" />
+				<span>New</span>
+			</button>
+		</div>
+		<button id="reset-drawing" class="pill" hidden>
+			Use original
+		</button>
+		<button id="delete-drawing" class="pill" hidden>
+			Delete
+		</button>
+	</div>
+	<label id="pixel-size-label" class="slider">
+		<span>Pixel size</span>
+		<input id="pixel-size" type="range" min="20" max="60" step="5" />
+	</label>
+	<label id="grid-size-label" class="slider">
+		<span>Spacing</span>
+		<input id="grid-size" type="range" min="100" max="400" step="10" />
+	</label>
+</div>
+
+<style is:global>
+	#menu #tiles-each {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		/* The options are as wide as the grid. This lets later tiles fill the row above them. */
+		grid-auto-flow: row dense;
+		grid-gap: 0.75rem 0.625rem;
+	}
+	#menu #tiles-across {
+		display: grid;
+		grid-template-columns: repeat(2, 1fr);
+		grid-auto-flow: row dense;
+		grid-gap: 0.75rem 0.625rem;
+	}
+	#section-patterns > h3:first-of-type {
+		margin-top: 0;
+	}
+	#menu .tile {
+		position: relative;
+		min-width: 0;
+		text-align: center;
+	}
+	/* Grey previews, coloured by what's below them. Without a preview there's still the gradient. */
+	.tile .picture {
+		position: relative;
+		display: block;
+		padding-top: 130%;
+		border-radius: 0.625rem;
+		background-color: var(--lighter);
+		background-position: center;
+		background-size: cover;
+		background-blend-mode: multiply;
+	}
+	#tiles-across .picture {
+		padding-top: 63.3%;
+	}
+	.tile .name {
+		display: block;
+		margin-top: 0.375rem;
+		overflow: hidden;
+		color: var(--soft);
+		font-size: 0.8125rem;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.tile[aria-current="true"] .picture {
+		box-shadow:
+			0 0 0 2px var(--panel-solid),
+			0 0 0 5px var(--lightest);
+	}
+	.tile[aria-current="true"] .name {
+		color: var(--text);
+		font-weight: 600;
+	}
+	/* While choosing what shuffle leaves out */
+	.picking .tile.skipped .picture {
+		opacity: 0.25;
+	}
+	.picking .tile .picture::after {
+		content: "";
+		position: absolute;
+		right: 0.375rem;
+		bottom: 0.375rem;
+		box-sizing: border-box;
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 50%;
+		background: var(--text)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12.5l3.5 3.5L17 8.5'/%3E%3C/svg%3E");
+	}
+	.picking .tile.skipped .picture::after {
+		border: 2px solid var(--text);
+		background: none;
+	}
+	#shuffle-options,
+	#pick-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 1rem;
+	}
+	#shuffle-time {
+		display: flex;
+		align-items: center;
+		border-radius: 1.5rem;
+		background: var(--field);
+	}
+	#shuffle-minutes {
+		min-width: 4rem;
+		text-align: center;
+	}
+	/* Stays in sight while scrolling. */
+	#pick-bar {
+		position: -webkit-sticky;
+		position: sticky;
+		z-index: 1;
+		top: -0.25rem;
+		margin: 0 -1.25rem 1rem;
+		padding: 0.25rem 1.25rem 0.5rem;
+		background: var(--panel-solid);
+	}
+	#pick-bar p {
+		flex: 1;
+	}
+	#menu #pick-bar .pill {
+		margin-left: 0.5rem;
+	}
+	#pattern-options {
+		grid-column: 1 / -1;
+		min-width: 0;
+		padding: 0.75rem;
+		border-radius: 1rem;
+		background: var(--field);
+	}
+	#drawings {
+		display: flex;
+		margin: -0.25rem -0.75rem 0;
+		padding: 0.25rem 0.75rem;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	#drawings::-webkit-scrollbar {
+		display: none;
+	}
+	#menu #drawings button {
+		flex-shrink: 0;
+		width: 3.75rem;
+		height: 3.75rem;
+		margin-right: 0.625rem;
+		overflow: hidden;
+		border-radius: 0.625rem;
+	}
+	#menu #drawings button[aria-pressed="true"] {
+		box-shadow:
+			0 0 0 2px var(--panel-solid),
+			0 0 0 4px var(--lightest);
+	}
+	#drawings canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		image-rendering: pixelated;
+	}
+	#menu #new-drawing {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background: var(--field);
+		font-size: 0.75rem;
+	}
+	#menu #drawing-tools .pill {
+		margin-top: 0.625rem;
+	}
+	/* The current one opens in the editor, so it has a pencil. */
+	#drawings button {
+		position: relative;
+	}
+	#drawings [aria-pressed="true"]::after {
+		content: "";
+		position: absolute;
+		right: 0.25rem;
+		bottom: 0.25rem;
+		width: 1.625rem;
+		height: 1.625rem;
+		border-radius: 50%;
+		background: var(--text)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17l.7-3L15 6.7l2.3 2.3L10 16.3z'/%3E%3C/svg%3E");
+	}
+	#menu #grid-size-label {
+		margin-top: 0;
+	}
+	@media (orientation: landscape) and (max-height: 30rem) {
+		#pick-bar {
+			margin: 0 -0.875rem 0.75rem;
+			padding: 0.25rem 0.875rem 0.5rem;
+		}
+	}
+</style>

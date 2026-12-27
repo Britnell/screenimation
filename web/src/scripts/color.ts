@@ -57,17 +57,21 @@ function accentSide(hue: number) {
 	return 1 - 2 * towards(5, 25) + 2 * towards(75, 105);
 }
 
+export const accentHue = (hue: number, distance: number) => hue + distance * (distance === 180 ? 1 : accentSide(hue)); // the opposite has no side
+
+// The accent colour at any distance, to compare them in the menu.
+export const accentAt = (hue: number, distance: number) => toCss(shadeOf(accentHue(hue, distance), 0.6));
+
 // The fixed colours that patterns draw with, as CSS colours. Mostly the hue itself, from dark to light.
 // The accent has a slightly different hue. Use it for small parts, so the room keeps one main colour.
 export function palette(hue: number) {
-	const accentHue = hue + tone.accent * accentSide(hue);
 	return {
 		darkest: toCss({ ...shadeOf(hue, 0), brightness: 0.45 }),
 		darker: toCss(shadeOf(hue, 0.25)),
 		base: toCss(shadeOf(hue, 0.5)),
 		lighter: toCss(shadeOf(hue, 0.75)),
 		lightest: toCss({ ...shadeOf(hue, 1), saturation: 0.5 * tone.saturation }),
-		accent: toCss(shadeOf(accentHue, 0.6)),
-		accentDarker: toCss(shadeOf(accentHue, 0.15)),
+		accent: accentAt(hue, tone.accent),
+		accentDarker: toCss(shadeOf(accentHue(hue, tone.accent), 0.15)),
 	};
 }

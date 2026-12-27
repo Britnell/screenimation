@@ -64,6 +64,9 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
   const stalled = new Set<string>();
   let masterTimer: NodeJS.Timeout | undefined;
 
+  // Screens that want every screen to show its number, because they have the layout open.
+  const identifying = new Set<string>();
+
   let shuffleTimer: NodeJS.Timeout | undefined;
   const shown = new Set<string>(); // by shuffle or by hand, since all patterns have had their turn
 
@@ -185,6 +188,12 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     saveState();
   }
 
+  function setIdentifying(id: string, on: boolean) {
+    if (on) identifying.add(id);
+    else if (!identifying.delete(id)) return;
+    paper.emit("identify", identifying.size > 0);
+  }
+
   if (pattern) shown.add(pattern);
   restartShuffle();
 
@@ -201,7 +210,10 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
       const { x, y } = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
       place(socket.id, { x, y, width, height });
       updateMaster();
+      socket.emit("identify", identifying.size > 0);
     });
+
+    socket.on("identify", (on: unknown) => setIdentifying(socket.id, on === true));
 
     // Any screen can move any other one, or the centre point.
     socket.on("move", ({ id, x, y }: Position & { id: string }) => {
@@ -211,6 +223,13 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
         saveState();
       } else if (screen) place(id, { ...screen, x, y });
       else return;
+      sendLayout();
+    });
+
+    // Puts the centre point back in the middle of all screens, where it stays when they move.
+    socket.on("resetCenter", () => {
+      center = null;
+      saveState();
       sendLayout();
     });
 
@@ -244,6 +263,7 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     });
 
     function leave() {
+      setIdentifying(socket.id, false);
       if (!screens.delete(socket.id)) return;
       tabs.delete(socket.id);
       stalled.delete(socket.id);

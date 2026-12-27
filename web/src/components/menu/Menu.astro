@@ -1,0 +1,433 @@
+---
+// The menu of the shared canvas. A sheet at the bottom of phones, and a panel on the right of anything wider.
+// The scripts are in scripts/paper/menu, with a file for each section. The colours come from tint.ts.
+import Icon from "../Icon.astro";
+import ColorSection from "./ColorSection.astro";
+import DeviceSection from "./DeviceSection.astro";
+import PatternsSection from "./PatternsSection.astro";
+import ScreensSection from "./ScreensSection.astro";
+import SleepSection from "./SleepSection.astro";
+
+interface Props {
+	templates: string[];
+}
+
+const tabs = [
+	{ id: "patterns", label: "Patterns", icon: "patterns" },
+	{ id: "color", label: "Colour", icon: "colour" },
+	{ id: "screens", label: "Screens", icon: "screens" },
+	{ id: "sleep", label: "Sleep", icon: "sleep" },
+	{ id: "device", label: "This device", icon: "device" },
+] as const;
+---
+
+<section id="menu" role="dialog" aria-label="Menu" tabindex="-1" hidden>
+	<button id="menu-handle" aria-label="Taller menu" aria-expanded="false"></button>
+	<header id="playing">
+		<div id="playing-text">
+			<h2 id="playing-name"></h2>
+			<p id="playing-note"></p>
+		</div>
+		<button id="shuffle" class="round" aria-label="Shuffle" title="Shuffle" aria-pressed="false">
+			<Icon name="shuffle" />
+		</button>
+		<button id="restart" class="round" aria-label="Start again" title="Start again">
+			<Icon name="restart" />
+		</button>
+		<button id="next" class="round" aria-label="Next pattern" title="Next pattern">
+			<Icon name="next" />
+		</button>
+		<button id="menu-close" class="round" aria-label="Close" title="Close">
+			<Icon name="close" />
+		</button>
+	</header>
+	<div id="light">
+		<Icon name="sun" />
+		<input id="brightness" type="range" min="0.1" max="1" step="0.01" aria-label="Brightness of all screens" />
+		<button id="wake" hidden>
+			Wake up
+		</button>
+	</div>
+	<div id="sections">
+		<div id="section-patterns" role="tabpanel" aria-labelledby="tab-patterns">
+			<PatternsSection templates={Astro.props.templates} />
+		</div>
+		<div id="section-color" role="tabpanel" aria-labelledby="tab-color" hidden>
+			<ColorSection />
+		</div>
+		<div id="section-screens" role="tabpanel" aria-labelledby="tab-screens" hidden>
+			<ScreensSection />
+		</div>
+		<div id="section-sleep" role="tabpanel" aria-labelledby="tab-sleep" hidden>
+			<SleepSection />
+		</div>
+		<div id="section-device" role="tabpanel" aria-labelledby="tab-device" hidden>
+			<DeviceSection />
+		</div>
+	</div>
+	<div id="tabs" role="tablist" aria-label="Sections">
+		{tabs.map(({ id, label, icon }) => (
+			<button id={`tab-${id}`} role="tab" aria-controls={`section-${id}`} data-section={id}>
+				<Icon name={icon} />
+				<span>{label}</span>
+			</button>
+		))}
+	</div>
+</section>
+
+{/* Global, because the scripts add elements too, and the sections share the controls. */}
+<style is:global>
+	#menu {
+		position: fixed;
+		z-index: 1;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		/* Its own layer, so the animation behind it doesn't make the browser paint it again. */
+		will-change: transform;
+		background: radial-gradient(120% 11rem at 50% 0, var(--glow), transparent), var(--panel);
+		color: var(--text);
+		font:
+			400 0.9375rem/1.35 system-ui,
+			-apple-system,
+			Roboto,
+			"Segoe UI",
+			sans-serif;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		touch-action: manipulation;
+		transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+	}
+	#menu[hidden],
+	#menu [hidden] {
+		display: none !important;
+	}
+	#menu:focus {
+		outline: none;
+	}
+	#menu h2,
+	#menu h3,
+	#menu p {
+		margin: 0;
+	}
+	#menu h3 {
+		margin: 1.25rem 0 0.625rem;
+		font-size: 0.9375rem;
+		font-weight: 600;
+	}
+	#menu h3 span,
+	#menu .soft {
+		color: var(--soft);
+		font-weight: 400;
+	}
+	#menu h3 span {
+		margin-left: 0.375rem;
+	}
+
+	/* Controls */
+	#menu button {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+		touch-action: manipulation;
+	}
+	#menu button:focus,
+	#menu input:focus,
+	#menu [tabindex]:focus {
+		outline: none;
+	}
+	#menu button:focus-visible,
+	#menu input:focus-visible,
+	#menu [tabindex="0"]:focus-visible {
+		outline: 3px solid var(--text);
+		outline-offset: 2px;
+	}
+	#menu .round {
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 50%;
+	}
+	#menu .round:active,
+	#menu .pill:active {
+		background: var(--field-strong);
+	}
+	#menu .pill {
+		min-height: 2.75rem;
+		padding: 0 1rem;
+		border-radius: 1.375rem;
+		background: var(--field);
+		white-space: nowrap;
+	}
+	#menu [aria-pressed="true"].round,
+	#menu .pill.bright {
+		background: var(--lightest);
+		color: var(--ink);
+	}
+	@media (hover: hover) {
+		#menu .round:hover,
+		#menu .pill:hover {
+			background: var(--field-strong);
+		}
+		#menu [aria-pressed="true"].round:hover,
+		#menu .pill.bright:hover {
+			background: var(--lightest);
+		}
+	}
+	/* The fill ends at the right edge of the thumb, so there's always something to grab. --at goes from 0 to 1. */
+	#menu input[type="range"] {
+		--end: calc(2.75rem + (100% - 2.75rem) * var(--at, 0));
+		-webkit-appearance: none;
+		appearance: none;
+		display: block;
+		width: 100%;
+		height: 2.75rem;
+		margin: 0;
+		border-radius: 0.875rem;
+		background: linear-gradient(to right, var(--lighter) var(--end), var(--field) var(--end));
+		cursor: pointer;
+	}
+	#menu input[type="range"]::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		width: 2.75rem;
+		height: 2.75rem;
+		border: 0;
+		background: linear-gradient(var(--ink), var(--ink)) right 0.625rem center / 3px 1.25rem no-repeat;
+	}
+	#menu input[type="range"]::-moz-range-thumb {
+		width: 2.75rem;
+		height: 2.75rem;
+		border: 0;
+		background: linear-gradient(var(--ink), var(--ink)) right 0.625rem center / 3px 1.25rem no-repeat;
+	}
+	#menu .slider {
+		display: flex;
+		align-items: center;
+		margin-top: 0.75rem;
+	}
+	#menu .slider span {
+		flex-shrink: 0;
+		margin-right: 0.875rem;
+	}
+
+	/* The parts that are always there */
+	#menu-handle {
+		flex-shrink: 0;
+		height: 1.75rem;
+		touch-action: none !important;
+	}
+	#menu-handle::before {
+		content: "";
+		display: block;
+		width: 2.5rem;
+		height: 0.25rem;
+		margin: 0 auto;
+		border-radius: 0.125rem;
+		background: var(--soft);
+	}
+	#playing {
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		padding: 0 0.625rem 0.625rem 1.25rem;
+	}
+	#playing-text {
+		flex: 1;
+		min-width: 0;
+	}
+	#playing-name {
+		overflow: hidden;
+		font-size: 1.625rem;
+		font-weight: 600;
+		line-height: 1.15;
+		letter-spacing: -0.02em;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	#playing-note {
+		overflow: hidden;
+		color: var(--soft);
+		font-size: 0.8125rem;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	#light {
+		position: relative;
+		flex-shrink: 0;
+		height: 2.75rem;
+		margin: 0 1.25rem;
+	}
+	#light .icon {
+		position: absolute;
+		top: 0.6875rem;
+		left: 0.5rem;
+		width: 1.375rem;
+		height: 1.375rem;
+		color: var(--ink);
+		pointer-events: none;
+	}
+	/* On top of the slider, which has no use in the dark. */
+	#menu #wake {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 100%;
+		height: 100%;
+		border-radius: 0.875rem;
+		background: var(--lightest);
+		color: var(--ink);
+		font-size: 1.0625rem;
+		font-weight: 600;
+	}
+	#sections {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		margin-top: 0.75rem;
+		padding: 0.25rem 1.25rem 1.25rem;
+		overflow-x: hidden;
+		overflow-y: auto;
+		-webkit-overflow-scrolling: touch;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+	}
+	#sections::-webkit-scrollbar {
+		display: none;
+	}
+	#tabs {
+		flex-shrink: 0;
+		display: flex;
+		padding: 0.25rem 0.5rem;
+		padding-bottom: calc(0.25rem + env(safe-area-inset-bottom, 0px));
+		border-top: 1px solid var(--field);
+	}
+	#tabs button {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		min-width: 0;
+		height: 3.25rem;
+		border-radius: 0.875rem;
+		color: var(--soft);
+		font-size: 0.75rem;
+		white-space: nowrap;
+	}
+	#tabs button[aria-selected="true"] {
+		color: var(--lightest);
+	}
+	#tabs button:active {
+		background: var(--field);
+	}
+
+	/* A sheet, on anything that stands upright */
+	#menu {
+		right: 0;
+		bottom: 0;
+		left: 0;
+		height: 64vh;
+		min-height: 25rem;
+		max-height: 100%;
+		max-width: 34rem;
+		margin: 0 auto;
+		padding-top: 0.625rem;
+		border-radius: 1.5rem 1.5rem 0 0;
+	}
+	#menu.tall {
+		height: 92vh;
+	}
+	#menu.away {
+		transform: translateY(100%);
+	}
+	#menu-close {
+		display: none !important;
+	}
+
+	/* A panel on the side, with the animation next to it */
+	@media (orientation: landscape) {
+		#menu,
+		#menu.tall {
+			top: 1rem;
+			right: 1rem;
+			bottom: 1rem;
+			left: auto;
+			width: 25rem;
+			height: auto;
+			min-height: 0;
+			padding-top: 1.25rem;
+			border-radius: 1.5rem;
+			overflow: hidden;
+		}
+		#menu.away {
+			transform: translateX(calc(100% + 1rem));
+		}
+		#menu-handle {
+			display: none;
+		}
+		#menu-close {
+			display: flex !important;
+		}
+	}
+	/* A phone on its side: no room to waste, so the tabs move to the left edge. */
+	@media (orientation: landscape) and (max-height: 30rem) {
+		#menu,
+		#menu.tall {
+			top: 0;
+			right: 0;
+			bottom: 0;
+			width: 27rem;
+			max-width: 62vw;
+			padding: 0.5rem 0 0 4.5rem;
+			border-radius: 1.25rem 0 0 1.25rem;
+		}
+		#playing {
+			padding: 0 0.25rem 0.375rem 0.875rem;
+		}
+		#playing-name {
+			font-size: 1.25rem;
+		}
+		#menu .round {
+			width: 2.75rem;
+			height: 2.75rem;
+		}
+		#light {
+			margin: 0 0.875rem;
+		}
+		#sections {
+			margin-top: 0.5rem;
+			padding: 0.25rem 0.875rem 0.875rem;
+		}
+		#tabs {
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			left: 0;
+			flex-direction: column;
+			box-sizing: border-box;
+			width: 4.5rem;
+			padding: 0.375rem 0.125rem;
+			border-top: 0;
+			border-right: 1px solid var(--field);
+		}
+		#tabs button {
+			flex: 1;
+			width: 100%;
+			height: auto;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		#menu {
+			transition: none;
+		}
+	}
+</style>

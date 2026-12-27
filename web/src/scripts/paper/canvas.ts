@@ -46,6 +46,8 @@ export let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, heigh
 export let master: string | undefined; // the id of a screen in the layout
 export const ownId = () => socket.id; // the same for this screen. It changes with every connection
 export const isConnected = () => socket.connected;
+export let identifying = false; // whether every screen shows its number, because one of them has the layout open
+export let utcOffset = 0; // of the server, in minutes
 
 // The same settings, for the patterns. The hue is the one of this moment, so it can also come from the time of day.
 export let hue = 0;
@@ -53,7 +55,7 @@ export let gridSize = settings.gridSize;
 export let pixelSize = settings.pixelSize;
 
 // What the menu can listen for. Changes with every frame, such as the hue in daylight, aren't included.
-export type Change = "settings" | "pattern" | "drawing" | "layout" | "connection";
+export type Change = "settings" | "pattern" | "drawing" | "layout" | "identify" | "connection";
 const listeners: ((change: Change) => void)[] = [];
 export const onChange = (listener: (change: Change) => void) => listeners.push(listener);
 const notify = (change: Change) => listeners.forEach((listener) => listener(change));
@@ -61,7 +63,6 @@ const notify = (change: Change) => listeners.forEach((listener) => listener(chan
 let run = 0; // from the server, different every time a pattern starts
 let scene: Scene | null = null; // what the current pattern last chose. Null until the master has started it
 let isMaster = false;
-let utcOffset = 0; // of the server, in minutes
 let patterns: Pattern<any>[] = [];
 
 // Clocks differ between devices, so everyone uses the server's. Only works once connected.
@@ -95,6 +96,8 @@ function register() {
 		tab,
 		patterns: patterns.map(({ name }) => name), // for shuffle
 	});
+	// The server forgets this when a screen leaves.
+	if (wantsNumbers) socket.emit("identify", true);
 }
 
 async function join() {
@@ -109,6 +112,7 @@ socket.on("connect", () => {
 socket.on("disconnect", () => {
 	isMaster = false;
 	unconfirmed = {}; // the reply may never come
+	setIdentifying(false);
 	notify("connection");
 });
 window.addEventListener("resize", register);
@@ -143,6 +147,7 @@ socket.on("scene", (value: Scene, sceneRun: number) => {
 });
 socket.on("settings", setSettings);
 socket.on("drawing", setDrawing);
+socket.on("identify", setIdentifying);
 // Sent right after "state", so the master is already up to date.
 socket.on("layout", (value: Layout) => {
 	layout = value;
@@ -160,6 +165,12 @@ function setSettings(value: Settings) {
 	settings = { ...value, ...unconfirmed };
 	({ gridSize, pixelSize } = settings);
 	notify("settings");
+}
+
+function setIdentifying(value: boolean) {
+	if (value === identifying) return;
+	identifying = value;
+	notify("identify");
 }
 
 function setDrawing(value: Drawing) {
@@ -198,10 +209,10 @@ function sendSettings() {
 // Starts it on every screen, this one too. The current pattern starts again, which it needs for a new pixel size.
 export const choosePattern = (name: string) => socket.emit("pattern", name);
 
-// Shows wave with this drawing on every screen, this one too.
+// Shows this drawing on every screen, this one too. Quilt picks it up by itself. Any other pattern makes way for wave.
 export function shareDrawing(value: Drawing) {
 	socket.emit("drawing", value);
-	choosePattern("wave");
+	if (pattern !== "quilt") choosePattern("wave");
 }
 
 // Moves a screen, or the centre point if the id is "center".
@@ -209,6 +220,17 @@ export function move(id: string, x: number, y: number) {
 	const item = id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id);
 	if (item) Object.assign(item, { x, y }); // already here, before the server replies
 	socket.emit("move", { id, x, y });
+}
+
+// Puts the centre point back in the middle of all screens.
+export const resetCenter = () => socket.emit("resetCenter");
+
+// Asks every screen to show its number, until this one no longer wants it.
+let wantsNumbers = false;
+export function showNumbers(on: boolean) {
+	if (on === wantsNumbers) return;
+	wantsNumbers = on;
+	socket.emit("identify", on);
 }
 
 // From a point to the furthest corner of any screen, plus a bit extra. Anything that

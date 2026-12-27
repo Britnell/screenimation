@@ -15,6 +15,7 @@ type Tool = "pencil" | "area" | "copy" | "cut" | "paste";
 let drawing: Drawing = { id: "", name: "", width: 1, height: 1, shades: [0] };
 let colors: string[] = [];
 let shade = 0; // that the tools draw with
+let opened = drawing; // what it looked like when the editor opened
 let onDone: (drawing: Drawing) => void = () => {};
 // x and y are the last pixel. The second press on an area always finishes it.
 let stroke: { pointer: number; x: number; y: number; second: boolean } | null = null;
@@ -34,13 +35,15 @@ const copy = (original: Drawing): Drawing => ({ ...original, shades: [...origina
 export function openEditor(original: Drawing, hue: number, done: (drawing: Drawing) => void) {
 	drawing = copy(original);
 	latest = copy(original);
+	opened = original;
 	history = [];
 	colors = shadeColors(hue);
 	onDone = done;
 	drawAll();
 	// Templates can have other sizes, so add theirs to the list.
 	const size = `${drawing.width}×${drawing.height}`;
-	sizeSelect.replaceChildren(...sizes);
+	sizeSelect.textContent = "";
+	sizeSelect.append(...sizes);
 	if (!sizes.some((option) => option.value === size)) sizeSelect.prepend(new Option(size));
 	sizeSelect.value = size;
 	swatches.forEach((swatch, i) => (swatch.style.background = colors[i]));
@@ -50,6 +53,9 @@ export function openEditor(original: Drawing, hue: number, done: (drawing: Drawi
 
 export const isEditorOpen = () => !editor.hidden;
 
+const isSame = (a: Drawing, b: Drawing) =>
+	a.width === b.width && a.height === b.height && a.shades.every((value, i) => value === b.shades[i]);
+
 function close() {
 	stroke = null;
 	editor.hidden = true;
@@ -57,8 +63,7 @@ function close() {
 
 // Call after every finished change, so that it can be undone. Does nothing if no pixel is different.
 function remember() {
-	const sameSize = drawing.width === latest.width && drawing.height === latest.height;
-	if (sameSize && drawing.shades.every((value, i) => value === latest.shades[i])) return;
+	if (isSame(drawing, latest)) return;
 	history = [...history, latest].slice(-maxUndos);
 	latest = copy(drawing);
 }
@@ -248,8 +253,11 @@ swatches.forEach((swatch, i) => swatch.addEventListener("click", () => selectSha
 document.addEventListener("keydown", (event) => {
 	if (editor.hidden || event.metaKey || event.ctrlKey || event.altKey) return;
 	if (event.key === "Escape") {
+		event.preventDefault(); // so the menu stays open
 		if (corner) cancelArea();
 		else if (tool !== "pencil") selectTool("pencil");
+		else if (isSame(drawing, opened) || confirm("Close without saving your changes?")) close();
+		return;
 	}
 	if (["1", "2", "3"].includes(event.key)) selectShade(Number(event.key) - 1);
 	if (event.repeat || stroke) return;

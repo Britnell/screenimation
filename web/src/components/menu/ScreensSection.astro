@@ -1,0 +1,101 @@
+---
+// Where the screens are in the room, and how to add one.
+import AddPhone from "../AddPhone.astro";
+---
+
+<div id="layout">
+	<div id="center" data-id="center" title="Centre of the picture">
+		<svg viewBox="-24 -24 48 48">
+			<path d="M-20 0H-8M8 0H20M0 -20V-8M0 8V20"></path>
+			<circle r="4"></circle>
+		</svg>
+	</div>
+	<button id="reset-center" class="pill" hidden>
+		Reset centre
+	</button>
+</div>
+<p id="layout-note" class="soft">
+	Drag the screens to where they are in the room. The bright one is this screen, and the cross is the centre of the
+	picture.
+</p>
+<h3>Add a phone</h3>
+<AddPhone />
+
+<style is:global>
+	#layout {
+		position: relative;
+		height: 11rem;
+		overflow: hidden;
+		border-radius: 1rem;
+		background: var(--field);
+	}
+	#layout .screen {
+		position: absolute;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		overflow: hidden;
+		border-radius: 0.5rem;
+		background: var(--darkest);
+		box-shadow: inset 0 0 0 2px var(--darker);
+		font-size: 1.375rem;
+		font-weight: 600;
+		line-height: 1.1;
+		cursor: move;
+		cursor: grab;
+		touch-action: none;
+	}
+	#layout .own {
+		background: var(--lightest);
+		box-shadow: none;
+		color: var(--ink);
+	}
+	/* The part you can grab is larger than the cross. */
+	#center {
+		position: absolute;
+		z-index: 1;
+		width: 2.75rem;
+		height: 2.75rem;
+		margin: -1.375rem;
+		border-radius: 50%;
+		cursor: move;
+		cursor: grab;
+		touch-action: none;
+	}
+	#center svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		fill: var(--text);
+		stroke: var(--text);
+		stroke-width: 3;
+		stroke-linecap: round;
+		pointer-events: none;
+	}
+	#center::before {
+		content: "";
+		position: absolute;
+		top: 0.375rem;
+		right: 0.375rem;
+		bottom: 0.375rem;
+		left: 0.375rem;
+		border-radius: 50%;
+		background: var(--panel-solid);
+	}
+	#center svg {
+		position: relative;
+	}
+	#menu #layout-note {
+		margin-top: 0.75rem;
+	}
+	/* Over the map, so nothing moves when it appears. */
+	#menu #reset-center {
+		position: absolute;
+		z-index: 2;
+		right: 0.5rem;
+		bottom: 0.5rem;
+		background: var(--panel-solid);
+	}
+</style>

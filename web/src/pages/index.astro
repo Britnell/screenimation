@@ -1,62 +1,79 @@
 ---
+import AddPhone from "../components/AddPhone.astro";
 import Layout from "../layouts/Layout.astro";
-import { networkInterfaces } from "node:os";
-import { renderSVG } from "uqr";
-
-const pages = ["socket", "color", "paper"];
-
-// This runs on the computer, so it can look up its own address on the local network.
-const ip = Object.values(networkInterfaces())
-	.flat()
-	.find((address) => address?.family === "IPv4" && !address.internal)?.address;
-const url = ip && `http://${ip}:${Astro.url.port || 4321}`;
 ---
 
 <Layout title="Screenimation">
-	<h1>Screenimation</h1>
-	<ul>
-		{pages.map((page) => (
-			<li>
-				<a href={`/${page}`}>{page}</a>
-			</li>
-		))}
-	</ul>
-	<p>
-		<button id="fullscreen">Full screen</button>
-		<button id="awake">Stay awake</button>
-	</p>
-	{url ? (
-		<>
-			<p>
-				Open on another device: <a href={url}>{url}</a>
-			</p>
-			<div style="width: 16rem" set:html={renderSVG(url)} />
-		</>
-	) : (
-		<p>No local network address found. Is this computer connected to Wi-Fi?</p>
-	)}
-
-	<script>
-		import { canFullscreen, isOn, setOn } from "../scripts/screen";
-
-		function setUpToggle(setting: "fullscreen" | "awake", label: string) {
-			const button = document.querySelector<HTMLButtonElement>(`#${setting}`)!;
-			const update = () => (button.textContent = `${label}: ${isOn(setting) ? "on" : "off"}`);
-			// This only saves the choice. The click then reaches the document, where screen.ts applies it.
-			button.addEventListener("click", () => {
-				setOn(setting, !isOn(setting));
-				update();
-			});
-			update();
-			return button;
-		}
-
-		const fullscreen = setUpToggle("fullscreen", "Full screen");
-		setUpToggle("awake", "Stay awake");
-
-		if (!canFullscreen) {
-			fullscreen.disabled = true;
-			fullscreen.textContent = "Full screen: use Add to Home Screen";
-		}
-	</script>
+	<main>
+		<a id="start" href="/paper">
+			<span>Start</span>
+		</a>
+		<AddPhone />
+		<p>
+			First tests: <a href="/color">one colour</a>, <a href="/socket">messages</a>
+		</p>
+	</main>
 </Layout>
+
+<style>
+	:global(body) {
+		margin: 0;
+		background: #0b0705;
+		color: #fbf4ef;
+		font:
+			1rem/1.4 system-ui,
+			-apple-system,
+			Roboto,
+			"Segoe UI",
+			sans-serif;
+	}
+	main {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: space-around;
+		box-sizing: border-box;
+		min-height: 100vh;
+		padding: 2rem 1.5rem;
+	}
+	#start {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 60vmin;
+		max-width: 20rem;
+		height: 60vmin;
+		max-height: 20rem;
+		border-radius: 50%;
+		/* The five shades of the animations, in orange. */
+		background: radial-gradient(
+			closest-side,
+			#ffc480 28%,
+			#ff9a40 28.5% 46%,
+			#f27a18 46.5% 64%,
+			#c95a06 64.5% 82%,
+			#733203 82.5% 99%,
+			transparent
+		);
+		color: #2b1200;
+		font-size: 1.25rem;
+		font-weight: 600;
+		text-decoration: none;
+	}
+	#start:focus-visible {
+		outline: 3px solid #fbf4ef;
+		outline-offset: 4px;
+	}
+	:global(.add-phone) {
+		max-width: 22rem;
+		margin: 2rem 0;
+	}
+	p {
+		margin: 0;
+		color: #b9a99f;
+		font-size: 0.875rem;
+	}
+	p a {
+		color: inherit;
+	}
+</style>

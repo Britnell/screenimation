@@ -1,0 +1,112 @@
+---
+// Settings that belong to the device in your hand. Everything else in the menu is for all screens.
+---
+
+<p class="soft">Only for this device. Everything else in the menu is for all screens.</p>
+<button class="switch" id="fullscreen" role="switch">
+	<span class="switch-text">
+		<span>Full screen</span>
+		<span class="soft" id="fullscreen-note"></span>
+	</span>
+	<i></i>
+</button>
+<button class="switch" id="awake" role="switch">
+	<span class="switch-text">
+		<span>Stay awake</span>
+		<span class="soft" id="awake-note"></span>
+	</span>
+	<i></i>
+</button>
+<p id="keys" class="soft">
+	<span>
+		<kbd>M</kbd> menu
+	</span>{" "}
+	<span>
+		<kbd>N</kbd> next
+	</span>{" "}
+	<span>
+		<kbd>F</kbd> full screen
+	</span>{" "}
+	<span>
+		<kbd>Space</kbd> start again
+	</span>
+</p>
+
+<style is:global>
+	#menu .switch {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		min-height: 4rem;
+		margin-top: 0.75rem;
+		padding: 0.625rem 1rem;
+		border-radius: 1rem;
+		background: var(--field);
+		text-align: left;
+	}
+	.switch-text {
+		flex: 1;
+		min-width: 0;
+		padding-right: 1rem;
+	}
+	.switch-text span {
+		display: block;
+	}
+	.switch-text .soft {
+		font-size: 0.8125rem;
+	}
+	.switch i {
+		position: relative;
+		flex-shrink: 0;
+		width: 3.25rem;
+		height: 2rem;
+		border-radius: 1rem;
+		background: var(--field-strong);
+		transition: background 0.2s;
+	}
+	.switch i::after {
+		content: "";
+		position: absolute;
+		top: 0.25rem;
+		left: 0.25rem;
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 50%;
+		background: var(--text);
+		transition: transform 0.2s;
+	}
+	.switch[aria-checked="true"] i {
+		background: var(--base);
+	}
+	.switch[aria-checked="true"] i::after {
+		transform: translateX(1.25rem);
+	}
+	#menu .switch:disabled {
+		cursor: default;
+	}
+	.switch:disabled i {
+		visibility: hidden;
+	}
+	/* Only useful with a keyboard, so probably with a mouse too. */
+	#menu #keys {
+		display: none;
+		margin-top: 1.25rem;
+		font-size: 0.8125rem;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		#menu #keys {
+			display: block;
+		}
+	}
+	#keys > span {
+		display: inline-block;
+		margin: 0 0.625rem 0.625rem 0;
+	}
+	#keys kbd {
+		padding: 0.125rem 0.4375rem;
+		border-radius: 0.3125rem;
+		background: var(--field);
+		color: var(--text);
+		font: inherit;
+	}
+</style>

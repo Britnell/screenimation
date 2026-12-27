@@ -17,10 +17,11 @@ const doc = document as Document & {
 
 export const canFullscreen = !!(root.requestFullscreen || root.webkitRequestFullscreen);
 
+const isFullscreen = () => !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+
 async function applyFullscreen() {
-	const active = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
-	if (!canFullscreen || active === isOn("fullscreen")) return;
-	if (active) await (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.());
+	if (!canFullscreen || isFullscreen() === isOn("fullscreen")) return;
+	if (isFullscreen()) await (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.());
 	else await (root.requestFullscreen ? root.requestFullscreen() : root.webkitRequestFullscreen?.());
 }
 
@@ -51,12 +52,25 @@ async function applyAwake() {
 	}
 }
 
+// Whether it really works right now. It can be saved as on while the browser has dropped it.
+export const isActive = (setting: Setting) =>
+	setting === "fullscreen" ? isFullscreen() : noSleep ? noSleep.isEnabled : !!wakeLock && !wakeLock.released;
+
+// Calls the listener whenever that may have changed.
+const listeners: (() => void)[] = [];
+export const onScreenChange = (listener: () => void) => listeners.push(listener);
+const notify = () => listeners.forEach((listener) => listener());
+document.addEventListener("fullscreenchange", notify);
+document.addEventListener("webkitfullscreenchange", notify);
+
 const warn = (error: unknown) => console.warn(error);
 
-document.addEventListener("click", () => {
-	applyFullscreen().catch(warn);
-	applyAwake().catch(warn);
-});
+// Only works right after a tap or a key press.
+export function applyScreen() {
+	applyFullscreen().catch(warn).then(notify);
+	applyAwake().catch(warn).then(notify);
+}
+document.addEventListener("click", applyScreen);
 
 // The lock is also dropped when the page is hidden, so take it again on return.
 document.addEventListener("visibilitychange", () => {
