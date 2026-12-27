@@ -17,6 +17,16 @@ export function newDrawing(name: string): Drawing {
 	return { id, name, width: size, height: size, shades: new Array(size * size).fill(0) };
 }
 
+// Keeps the top left corner. Cuts off what doesn't fit, and new space is dark.
+export function resizeDrawing(drawing: Drawing, width: number, height: number): Drawing {
+	const shades = Array.from({ length: width * height }, (_, i) => {
+		const x = i % width;
+		const y = Math.floor(i / width);
+		return x < drawing.width && y < drawing.height ? drawing.shades[y * drawing.width + x] : 0;
+	});
+	return { ...drawing, width, height, shades };
+}
+
 // Black becomes dark, grey the hue itself and white bright.
 export async function loadTemplate(id: string): Promise<Drawing> {
 	const image = new Image();

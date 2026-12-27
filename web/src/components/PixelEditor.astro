@@ -8,6 +8,12 @@
         <button class="swatch" aria-label="Dark"></button>
         <button class="swatch" aria-label="Normal"></button>
         <button class="swatch" aria-label="Bright"></button>
+        <select id="editor-size" aria-label="Size">
+            <option>16×16</option>
+            <option>32×32</option>
+            <option>48×48</option>
+            <option>64×64</option>
+        </select>
         <button id="editor-cancel">Cancel</button>
         <button id="editor-done">Done</button>
     </div>
@@ -50,7 +56,8 @@
         align-items: center;
         margin-left: 1rem;
     }
-    button {
+    button,
+    select {
         margin: 0.25rem;
         padding: 0.5rem;
         font: 1rem sans-serif;
@@ -71,6 +78,7 @@
         }
         #editor-tools {
             flex-direction: row;
+            flex-wrap: wrap;
             justify-content: center;
             margin: 1rem 0 0;
         }

@@ -1,10 +1,12 @@
 // The pixel editor: a pencil and three colours. The page needs components/PixelEditor.astro.
-import { shadeColors, type Drawing } from "./drawing";
+import { resizeDrawing, shadeColors, type Drawing } from "./drawing";
 
 const editor = document.querySelector<HTMLElement>("#editor")!;
 const canvas = editor.querySelector<HTMLCanvasElement>("canvas")!; // one canvas pixel per pixel of the drawing
 const context = canvas.getContext("2d")!;
 const swatches = [...editor.querySelectorAll<HTMLButtonElement>(".swatch")]; // in the order of the shades
+const sizeSelect = editor.querySelector<HTMLSelectElement>("#editor-size")!;
+const sizes = [...sizeSelect.options];
 
 let drawing: Drawing = { id: "", name: "", width: 1, height: 1, shades: [0] };
 let colors: string[] = [];
@@ -17,9 +19,12 @@ export function openEditor(original: Drawing, hue: number, done: (drawing: Drawi
 	drawing = { ...original, shades: [...original.shades] };
 	colors = shadeColors(hue);
 	onDone = done;
-	canvas.width = drawing.width;
-	canvas.height = drawing.height;
-	drawing.shades.forEach((_, i) => drawPixel(i));
+	drawAll();
+	// Templates can have other sizes, so add theirs to the list.
+	const size = `${drawing.width}×${drawing.height}`;
+	sizeSelect.replaceChildren(...sizes);
+	if (!sizes.some((option) => option.value === size)) sizeSelect.prepend(new Option(size));
+	sizeSelect.value = size;
 	swatches.forEach((swatch, i) => (swatch.style.background = colors[i]));
 	selectShade(shade);
 	editor.hidden = false;
@@ -28,6 +33,12 @@ export function openEditor(original: Drawing, hue: number, done: (drawing: Drawi
 function close() {
 	stroke = null;
 	editor.hidden = true;
+}
+
+function drawAll() {
+	canvas.width = drawing.width;
+	canvas.height = drawing.height;
+	drawing.shades.forEach((_, i) => drawPixel(i));
 }
 
 function drawPixel(i: number) {
@@ -82,6 +93,12 @@ canvas.addEventListener("lostpointercapture", (event) => {
 });
 
 swatches.forEach((swatch, i) => swatch.addEventListener("click", () => selectShade(i)));
+sizeSelect.addEventListener("change", () => {
+	const [width, height] = sizeSelect.value.split("×").map(Number);
+	drawing = resizeDrawing(drawing, width, height);
+	drawAll();
+	sizeSelect.blur(); // or the spacebar would open it again
+});
 editor.querySelector("#editor-cancel")!.addEventListener("click", close);
 editor.querySelector("#editor-done")!.addEventListener("click", () => {
 	close();
