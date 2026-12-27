@@ -5,8 +5,10 @@ import { blocks } from "./patterns/blocks";
 import { curtain } from "./patterns/curtain";
 import { gates } from "./patterns/gates";
 import { gears } from "./patterns/gears";
+import { koi } from "./patterns/koi";
 import { lava } from "./patterns/lava";
 import { maze } from "./patterns/maze";
+import { metro } from "./patterns/metro";
 import { moons } from "./patterns/moons";
 import { quilt } from "./patterns/quilt";
 import { ripples } from "./patterns/ripples";
@@ -33,8 +35,10 @@ export const catalog: Entry[] = [
 	{ pattern: blocks, label: "Blocks", kind: "each" },
 	{ pattern: rooms, label: "Rooms", kind: "each" },
 	{ pattern: gates, label: "Gates", kind: "each" },
+	{ pattern: koi, label: "Koi", kind: "across" },
 	{ pattern: gears, label: "Gears", kind: "across" },
 	{ pattern: tracks, label: "Tracks", kind: "across" },
+	{ pattern: metro, label: "Metro", kind: "across" },
 	{ pattern: ripples, label: "Ripples", kind: "across" },
 	{ pattern: lava, label: "Lava", kind: "across" },
 	{ pattern: curtain, label: "Curtain", kind: "across" },
