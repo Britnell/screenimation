@@ -118,7 +118,16 @@ function setGridSize(value: number) {
 	gridSizeSlider.value = String(value);
 }
 
-patternSelect.addEventListener("change", () => socket.emit("pattern", patternSelect.value));
+patternSelect.addEventListener("change", () => {
+	socket.emit("pattern", patternSelect.value);
+	patternSelect.blur(); // or the spacebar would open it again
+});
+// The spacebar starts the current pattern again on every screen, by choosing it once more.
+document.addEventListener("keydown", (event) => {
+	if (event.code !== "Space" || event.repeat || event.target === patternSelect) return;
+	event.preventDefault();
+	socket.emit("pattern", pattern);
+});
 // Sent when a slider is released. The server sends it back to every screen, this one too.
 slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
 gridSizeSlider.addEventListener("change", () => socket.emit("gridSize", gridSizeSlider.valueAsNumber));
