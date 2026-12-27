@@ -30,7 +30,7 @@ Working notes for the current big task, so work can continue after a context res
 - [ ] Menu (in progress): patterns with previews, colour, screens, this device
 - [ ] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
 - [ ] Across screens: gears, koi, tracks, metro
-  - Done and in the catalog: quilt, sunflower, moons, blocks, rooms, gears, tracks, koi, metro. Still with subagents: stars, hilbert, weave, and a fix so no gear stays longer than 3 minutes
+  - All 12 are in the catalog. Small fixes still with subagents: gears (no gear longer than 3 minutes), hilbert (lumpy while folding), stars (too slow)
 - [ ] Add the new patterns to `catalog.ts`, with preview images
 - [ ] Review everything together, format, build, update `AGENTS.md`
 

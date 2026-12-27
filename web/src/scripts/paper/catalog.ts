@@ -5,6 +5,7 @@ import { blocks } from "./patterns/blocks";
 import { curtain } from "./patterns/curtain";
 import { gates } from "./patterns/gates";
 import { gears } from "./patterns/gears";
+import { hilbert } from "./patterns/hilbert";
 import { koi } from "./patterns/koi";
 import { lava } from "./patterns/lava";
 import { maze } from "./patterns/maze";
@@ -13,9 +14,11 @@ import { moons } from "./patterns/moons";
 import { quilt } from "./patterns/quilt";
 import { ripples } from "./patterns/ripples";
 import { rooms } from "./patterns/rooms";
+import { stars } from "./patterns/stars";
 import { sunflower } from "./patterns/sunflower";
 import { tracks } from "./patterns/tracks";
 import { wave } from "./patterns/wave";
+import { weave } from "./patterns/weave";
 
 export type Entry = {
 	pattern: Pattern<any>;
@@ -30,9 +33,12 @@ export const catalog: Entry[] = [
 	{ pattern: maze, label: "Maze", kind: "each" },
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
 	{ pattern: quilt, label: "Quilt", kind: "each", options: ["drawing"] },
+	{ pattern: stars, label: "Stars", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
+	{ pattern: hilbert, label: "Hilbert", kind: "each" },
 	{ pattern: moons, label: "Moons", kind: "each" },
 	{ pattern: blocks, label: "Blocks", kind: "each" },
+	{ pattern: weave, label: "Weave", kind: "each" },
 	{ pattern: rooms, label: "Rooms", kind: "each" },
 	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: koi, label: "Koi", kind: "across" },
