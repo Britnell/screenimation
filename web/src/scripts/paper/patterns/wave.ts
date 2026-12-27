@@ -5,7 +5,7 @@
 // Only the master runs the algorithm. Its rounding can differ between browsers, so the result is shared, not a seed.
 import paper from "paper";
 import { collapse, type Picture } from "../collapse";
-import { background, drawing, hue, layout, type Pattern } from "../canvas";
+import { background, drawing, hue, layout, pixelSize, type Pattern } from "../canvas";
 import { shadeColors } from "../drawing";
 
 type Wave = Picture & {
@@ -14,7 +14,6 @@ type Wave = Picture & {
 	cellSize: number;
 };
 
-const pixelSize = 40; // of the drawing's pixels on the screen, in CSS pixels. Smaller is more detailed, but much slower
 const fillDuration = 8000; // until the last pixel appears (ms)
 const popDuration = 300; // how long each pixel takes to grow (ms)
 const holdDuration = 3000; // how long the finished picture stays (ms)

@@ -46,6 +46,8 @@ let scene: unknown = null;
 let hue = 0;
 // Between arms in the arms animation, in CSS pixels. Any screen can change it.
 let gridSize = 300;
+// Of the pixels in the wave animation, in CSS pixels. Any screen can change it.
+let pixelSize = 40;
 // The drawing for the wave animation. Until someone chooses or edits one, screens use the default one.
 let drawing: unknown = null;
 let master: string | undefined;
@@ -91,7 +93,7 @@ function updateMaster() {
     if (!master || area(id) > area(master)) master = id;
   }
   if (!master) scene = null;
-  paper.emit("state", { master, pattern, scene, hue, gridSize, drawing });
+  paper.emit("state", { master, pattern, scene, hue, gridSize, pixelSize, drawing });
   sendLayout();
   watchMaster();
   console.log("paper master", master, "screens", Object.fromEntries(screens));
@@ -155,6 +157,12 @@ paper.on("connection", (socket) => {
   socket.on("gridSize", (value: number) => {
     gridSize = value;
     paper.emit("gridSize", gridSize);
+  });
+
+  // The screen that sends this also starts the pattern again.
+  socket.on("pixelSize", (value: number) => {
+    pixelSize = value;
+    paper.emit("pixelSize", pixelSize);
   });
 
   // The screen that sends this also starts the pattern again.

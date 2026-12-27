@@ -32,6 +32,7 @@ const drawingTools = document.querySelector<HTMLElement>("#drawing-tools")!;
 const drawingSelect = document.querySelector<HTMLSelectElement>("#drawing")!;
 const templateOptions = [...drawingSelect.options]; // the page only has the templates
 const savedGroup = document.querySelector<HTMLOptGroupElement>("#saved-drawings")!;
+const pixelSizeSlider = document.querySelector<HTMLInputElement>("#pixel-size")!;
 const editButton = document.querySelector<HTMLButtonElement>("#edit-drawing")!;
 const newButton = document.querySelector<HTMLButtonElement>("#new-drawing")!;
 const resetButton = document.querySelector<HTMLButtonElement>("#reset-drawing")!;
@@ -47,6 +48,7 @@ let pattern = "curtain"; // chosen in the dropdown, on any screen
 let scene: Scene | null = null; // what the current pattern last chose
 export let hue = 0; // chosen with the slider, on any screen
 export let gridSize = 300; // the same, but only for arms. In CSS pixels
+export let pixelSize = 40; // the same, but only for wave. In CSS pixels
 // Also shared, but only for wave. Null until it has loaded.
 export let drawing: Drawing | null = null;
 loadDrawing(templateOptions[0].value)
@@ -107,6 +109,7 @@ type State = {
 	scene: Scene | null;
 	hue: number;
 	gridSize: number;
+	pixelSize: number;
 	drawing: Drawing | null; // null until someone chooses or edits one
 };
 socket.on("state", (state: State) => {
@@ -116,6 +119,7 @@ socket.on("state", (state: State) => {
 	scene = state.scene;
 	setHue(state.hue);
 	setGridSize(state.gridSize);
+	setPixelSize(state.pixelSize);
 	if (state.drawing) setDrawing(state.drawing);
 });
 socket.on("scene", (value: Scene) => (scene = value));
@@ -125,12 +129,14 @@ socket.on("pattern", (value: string) => {
 });
 socket.on("hue", setHue);
 socket.on("gridSize", setGridSize);
+socket.on("pixelSize", setPixelSize);
 socket.on("drawing", setDrawing);
 
 function setPattern(value: string) {
 	pattern = value;
 	patternSelect.value = value;
 	gridSizeSlider.hidden = value !== "arms";
+	pixelSizeSlider.hidden = value !== "wave";
 	drawingTools.hidden = value !== "wave";
 }
 
@@ -142,6 +148,11 @@ function setHue(value: number) {
 function setGridSize(value: number) {
 	gridSize = value;
 	gridSizeSlider.value = String(value);
+}
+
+function setPixelSize(value: number) {
+	pixelSize = value;
+	pixelSizeSlider.value = String(value);
 }
 
 patternSelect.addEventListener("change", () => {
@@ -157,6 +168,10 @@ document.addEventListener("keydown", (event) => {
 // Sent when a slider is released. The server sends it back to every screen, this one too.
 slider.addEventListener("change", () => socket.emit("hue", slider.valueAsNumber));
 gridSizeSlider.addEventListener("change", () => socket.emit("gridSize", gridSizeSlider.valueAsNumber));
+pixelSizeSlider.addEventListener("change", () => {
+	socket.emit("pixelSize", pixelSizeSlider.valueAsNumber);
+	socket.emit("pattern", "wave"); // starts it again, with the new size
+});
 
 // The version saved on this device, or else the original template.
 async function loadDrawing(id: string): Promise<Drawing> {
