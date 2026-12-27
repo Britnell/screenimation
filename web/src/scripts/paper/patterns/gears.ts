@@ -60,15 +60,23 @@ const stagger = 420; // between a gear and the ones that grow from it (ms)
 const swapPause = { min: 4500, max: 9000 }; // between replacements (ms)
 const notice = 800; // gives every screen time to receive a change (ms)
 const refillInterval = 1500; // at most this often while someone moves the screens (ms)
-const retryInterval = 300; // after not finding a gear to replace (ms)
 const settled = 25_000; // a gear stays at least this long (ms)
+const turnover = 200_000; // more gears means more replacements, to get round to all of them in time (ms)
 const maxGears = 80;
-const maxReplaced = 6; // at once
-const maxLost = 0.6; // the largest part of a screen that can become empty at once
-// The same for a gear that has been there this long (ms), as one that holds a screen together would never go.
-const overdue = 240_000;
-const maxLostOverdue = 0.9;
-const maxAdded = 4; // at once, after the new gear itself
+// The older a gear is, the more it may take to replace it, so none stays for more than about three minutes. Gears that
+// connect many others are the hardest.
+const limits = [
+	{
+		age: 0, // ms
+		replaced: 5, // gears that go at once
+		empty: 0.58, // the largest part of a screen without gears during the replacement
+		tries: 80,
+	},
+	{ age: 80_000, replaced: 7, empty: 0.7, tries: 300 },
+	{ age: 125_000, replaced: 12, empty: 0.82, tries: 600 },
+];
+const maxAdded = 5; // at once, after the first new ones
+const searchBudget = 2; // how long to search for new gears in every frame (ms), so the animation doesn't stutter
 
 const sampleStep = 40; // px between the points that measure how full a screen is
 const minGain = 5; // of those points have to be newly covered to add a gear
@@ -82,9 +90,6 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 
 // ---- The drive ----
-
-const speedAt = ({ from, to, start, duration }: Drive, now: number) =>
-	from + (to - from) * ease((now - start) / duration);
 
 // The speed added up over time.
 function positionAt({ position, from, to, start, duration }: Drive, now: number) {
@@ -205,17 +210,32 @@ function best(options: Gear[], score: (gear: Gear) => number) {
 
 const range = (count: number) => Array.from({ length: count }, (_, i) => i);
 
+// Hardly different from one of the others, so it would look like that one came back.
+const isRepeat = (gear: Gear, others: Gear[]) =>
+	others.some((other) => gear.teeth === other.teeth && distance(gear, other) < 60);
+
+// A search that pauses after every small step, so it can be spread over many frames.
+type Search<T> = Generator<void, T>;
+
 // Fills up a screen: the gear of a certain size that covers most of what's still empty.
-function fillingGear(gears: Gear[], free: Point[], size: Size, module: number) {
-	const singles = range(130).map(() => besideOne(pick(gears), pick(sizes[size]), module));
-	const doubles = range(80).flatMap(() => besideTwo(pick(gears), pick(gears), pick(sizes[size]), module));
-	return best([...singles, ...doubles], (gear) => (fits(gear, gears, module) ? gainOf(gear, free, module) : 0));
+function* fillingGear(gears: Gear[], leaving: Gear[], free: Point[], size: Size, module: number): Search<Gear | null> {
+	const winners: Gear[] = [];
+	const score = (gear: Gear) =>
+		fits(gear, gears, module) && !isRepeat(gear, leaving) ? gainOf(gear, free, module) : 0;
+	for (let step = 0; step < 7; step++) {
+		yield;
+		const singles = range(18).map(() => besideOne(pick(gears), pick(sizes[size]), module));
+		const doubles = range(12).flatMap(() => besideTwo(pick(gears), pick(gears), pick(sizes[size]), module));
+		const winner = best([...singles, ...doubles], score);
+		if (winner) winners.push(winner);
+	}
+	return best(winners, score);
 }
 
 // Crosses a gap: the gear that comes closest to a point on another screen.
 function bridgingGear(gears: Gear[], target: Point, module: number) {
 	const nearest = [...gears].sort((a, b) => distance(a, target) - distance(b, target)).slice(0, 4);
-	const options = range(160).map(() => {
+	const options = range(60).map(() => {
 		const parent = pick(nearest);
 		const teeth = pick([...sizes.medium, ...sizes.large]);
 		return besideOne(parent, teeth, module, angleTo(parent, target) + random(-1.2, 1.2));
@@ -244,21 +264,23 @@ const isInside = ({ x, y }: Point, box: Box) =>
 	x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height;
 
 // Adds gears until the train reaches and fills every screen. New ones start to grow after a certain time.
-function extend(existing: Gear[], module: number, earliest: number, most = maxGears) {
+// If others are leaving, it only makes up for those.
+function* extend(existing: Gear[], module: number, earliest: number, leaving: Gear[] = []): Search<Gear[]> {
 	const gears = [...existing];
 	const add = (gear: Gear) =>
-		gears.push(withShade({ ...gear, start: Math.max(gear.start, Math.round(earliest)) }, gears, module));
-	const isFull = () => gears.length >= maxGears || gears.length - existing.length >= most;
+		gears.push(withShade({ ...gear, start: Math.max(gear.start, earliest) }, gears, module));
+	const isFull = () => gears.length >= maxGears || (leaving.length > 0 && gears.length - existing.length >= maxAdded);
 
 	const screens = samplePoints();
-	layout.screens.forEach(({ x, y, width, height }, i) => {
+	for (const [i, { x, y, width, height }] of layout.screens.entries()) {
 		const target = { x: x + width * random(0.35, 0.65), y: y + height * random(0.3, 0.7) };
 		while (!isFull() && uncovered(screens[i], gears, module).length > screens[i].length * 0.75) {
+			yield;
 			const gear = bridgingGear(gears, target, module);
 			if (!gear) break;
 			add(gear);
 		}
-	});
+	}
 	while (!isFull()) {
 		const free = uncovered(screens.flat(), gears, module);
 		const order = pick<Size[]>([
@@ -268,27 +290,26 @@ function extend(existing: Gear[], module: number, earliest: number, most = maxGe
 			["small", "medium", "large"],
 		]);
 		let gear: Gear | null = null;
-		for (const size of order) gear = gear ?? fillingGear(gears, free, size, module);
+		for (const size of order) gear = gear ?? (yield* fillingGear(gears, leaving, free, size, module));
 		if (!gear) break;
 		add(gear);
 	}
 	return gears;
 }
 
-function firstGears(module: number, now: number) {
+function firstGear(now: number): Gear {
 	const screen = pick(layout.screens);
-	const first: Gear = {
+	return {
 		x: Math.round(screen.x + screen.width * random(0.3, 0.7)),
 		y: Math.round(screen.y + screen.height * random(0.3, 0.7)),
 		teeth: pick(sizes.large),
 		phase: 0,
 		direction: 1,
 		shade: "lighter",
-		design: Math.random(),
-		start: now + notice,
+		design: round(Math.random(), 3),
+		start: Math.round(now + notice),
 		leave: null,
 	};
-	return extend([first], module, first.start);
 }
 
 // The groups of gears that are connected.
@@ -323,60 +344,122 @@ function prune(gears: Gear[], module: number) {
 	return kept;
 }
 
-// The gears that have to go to make room for a new one, and those that would then no longer be connected.
-function inTheWayOf(gear: Gear, gears: Gear[], module: number) {
-	const free = gears.filter((other) => fitsWith(gear, other, module));
-	const connected = groupsOf([gear, ...free], module)[0];
-	return gears.filter((other) => !connected.includes(other));
+// The gears that can stay next to some new ones: those that fit, and are still connected to them.
+function remainingWith(added: Gear[], gears: Gear[], module: number) {
+	const free = gears.filter((other) => fits(other, added, module));
+	const connected = new Set(groupsOf([...added, ...free], module)[0]);
+	return added.every((gear) => connected.has(gear)) ? free.filter((other) => connected.has(other)) : [];
 }
 
-// Puts a new gear in the place of some others, and fills up the space that's left around it.
-// Null if it didn't find a good one, then it tries again soon.
-function swap(gears: Gear[], module: number, now: number): Gear[] | null {
-	// Small gears fit in more easily, so without this they'd take over.
-	const [bareScreen] = layout.screens
-		.map((screen) => ({ screen, large: gears.filter((gear) => isLarge(gear) && isInside(gear, screen)).length }))
-		.filter(({ large }) => large === 0)
-		.sort(() => Math.random() - 0.5);
-	const screen = bareScreen?.screen ?? pick(layout.screens);
-	const size = bareScreen ? "large" : pick<Size>(["large", "medium", "small"]);
-	const near = gears.filter((gear) => distanceToBox(gear, screen) < 2 * radiusOf(sizes.large[0], module));
-	if (!near.length) return null;
+const anySize = () => pick(sizes[pick<Size>(["large", "large", "medium", "small"])]);
 
-	const leave = Math.round(now + notice);
-	const start = leave + growTime * 0.8; // the old ones are almost gone by then
-	const points = samplePoints();
-	let chosen: { gear: Gear; old: Gear[]; score: number } | null = null;
+// One or two gears that connect two parts of the train, or null if this try didn't work out. The teeth have to match
+// at both ends. With two gears that's always possible somewhere, as the first can be at any angle.
+function linkBetween(from: Gear[], to: Gear[], earlier: Gear[], module: number): Gear[] | null {
 	for (let i = 0; i < 25; i++) {
-		const gear = { ...besideOne(pick(near), pick(sizes[size]), module), start };
-		if (!isInside(gear, screen)) continue;
-		const old = inTheWayOf(gear, gears, module);
-		const isWorthIt = old.length > 0 && old.length <= maxReplaced && old.length < gears.length;
-		if (!isWorthIt || old.some((other) => now - other.start < settled)) continue;
-		if (old.some((other) => other.teeth === gear.teeth && distance(gear, other) < 60)) continue;
-		const remaining = gears.filter((other) => !old.includes(other));
-		const lost = points.map((some) => {
-			const before = uncovered(some, gears, module).length;
-			return (uncovered(some, remaining, module).length - before) / some.length;
-		});
-		const oldest = Math.max(...old.map((other) => now - other.start));
-		if (Math.max(...lost) > (oldest > overdue ? maxLostOverdue : maxLost)) continue;
-		// Rather replaces few gears, and those that have been there for long.
-		const score = oldest / 40_000 - old.length;
-		if (!chosen || score > chosen.score) chosen = { gear, old, score };
+		const a = pick(from);
+		const b = pick(to);
+		const middle = Math.random() < 0.3 ? null : besideOne(a, anySize(), module, angleTo(a, b) + random(-1.4, 1.4));
+		if (middle && !fits(middle, [a, b, ...earlier], module)) continue;
+		const others = middle ? [a, b, middle, ...earlier] : [a, b, ...earlier];
+		const last = besideTwo(middle ?? a, b, anySize(), module).find((gear) => fits(gear, others, module));
+		if (last) return middle ? [middle, last] : [last];
 	}
-	if (!chosen) return null;
-	const { gear, old } = chosen;
-	const rest = gears.filter((other) => !old.includes(other));
-	const leaving = old.map((other, i) => ({ ...other, leave: leave + i * 120 }));
-	const train = [...rest, withShade(gear, rest, module)];
-	return [...leaving, ...extend(train, module, start + stagger, maxAdded)];
+	return null;
+}
+
+// New gears to take over from an old one. If it connected parts of the train, they do that too.
+function* takeOver(old: Gear, gears: Gear[], module: number): Search<Gear[] | null> {
+	const rest = gears.filter((gear) => gear !== old);
+	const reach = radiusOf(old.teeth, module) + 4 * radiusOf(sizes.small[0], module);
+	const isNear = (gear: Gear) => distance(gear, old) < reach + radiusOf(gear.teeth, module);
+	const groups = groupsOf(rest, module).sort((a, b) => b.length - a.length);
+	if (groups.length === 1) {
+		// Small gears fit in more easily, so without this they'd take over.
+		const screen = layout.screens.find((screen) => isInside(old, screen));
+		const needsLarge = screen && !rest.some((gear) => isLarge(gear) && isInside(gear, screen));
+		const near = rest.filter(isNear);
+		return near.length ? [besideOne(pick(near), needsLarge ? pick(sizes.large) : anySize(), module)] : null;
+	}
+	const added: Gear[] = [];
+	for (const group of groups.slice(1)) {
+		yield;
+		const link = linkBetween(groups[0].filter(isNear), group.filter(isNear), added, module);
+		if (link) added.push(...link); // or else that part has to go, if it's small enough
+	}
+	return added.length ? added : null;
+}
+
+// Replaces one of the oldest gears, together with those in the way of the new ones, and fills up the space that's left.
+// All of it lands together, so the train is whole again right away. Null if it didn't find a good way.
+function* replace(gears: Gear[], module: number, now: number): Search<Gear[] | null> {
+	const leave = Math.round(now + notice);
+	const start = Math.round(leave + growTime * 0.6); // the old ones are small enough by then
+	const points = samplePoints();
+	const emptyPart = (train: Gear[]) =>
+		points.map((some) => uncovered(some, train, module).length / Math.max(some.length, 1));
+	const before = emptyPart(gears);
+	const oldest = gears.filter((gear) => now - gear.start > settled).sort((a, b) => a.start - b.start);
+	for (const old of oldest.slice(0, 4)) {
+		const [limit] = limits.filter(({ age }) => now - old.start >= age).slice(-1);
+		let chosen: { added: Gear[]; kept: Gear[]; empty: number } | null = null;
+		let found = 0;
+		for (let i = 0; i < limit.tries && found < 3; i++) {
+			yield;
+			const added = yield* takeOver(old, gears, module);
+			if (!added) continue;
+			const kept = remainingWith(
+				added,
+				gears.filter((gear) => gear !== old),
+				module,
+			);
+			const gone = gears.filter((gear) => !kept.includes(gear));
+			if (!kept.length || gone.length > limit.replaced || added.some((gear) => isRepeat(gear, gone))) continue;
+			if (limit === limits[0] && gone.some((gear) => now - gear.start < settled)) continue;
+			// Only counts screens where something goes away.
+			const empty = Math.max(...emptyPart(kept).map((part, i) => (part > before[i] ? part : 0)));
+			if (empty > limit.empty) continue;
+			found++;
+			if (!chosen || empty < chosen.empty) chosen = { added, kept, empty };
+		}
+		if (!chosen) continue;
+		const { added, kept } = chosen;
+		const train = [...kept];
+		for (const gear of added) train.push(withShade({ ...gear, start }, train, module));
+		const leaving = gears.filter((gear) => !kept.includes(gear)).map((gear) => ({ ...gear, leave }));
+		return [...leaving, ...(yield* extend(train, module, start, leaving))];
+	}
+	return null;
+}
+
+// The search that's going on, on the master. It's only valid as long as the gears are still the same.
+let search: { steps: Search<Gear[] | null>; gears: Gear[]; began: number } | null = null;
+
+// Searches on for a moment. Returns the new gears once it's done.
+function continueSearch(now: number): Gear[] | null {
+	if (!search) return null;
+	const { steps, gears, began } = search;
+	const frameStart = performance.now();
+	do {
+		const { done, value } = steps.next();
+		if (!done) continue;
+		search = null;
+		if (!value) return null;
+		// The times were chosen when the search began.
+		const passed = Math.round(now - began);
+		return value.map((gear) => {
+			if (gears.includes(gear)) return gear;
+			return gear.leave === null
+				? { ...gear, start: gear.start + passed }
+				: { ...gear, leave: gear.leave + passed };
+		});
+	} while (performance.now() - frameStart < searchBudget);
+	return null;
 }
 
 // The layout that the train was last made for, so only a change of it is a reason to look again.
 let filledLayout = "";
 let filledAt = -Infinity;
-let triedAt = -Infinity; // to replace a gear
 const describeLayout = () => layout.screens.map(({ x, y, width, height }) => [x, y, width, height]).join();
 
 // ---- Drawing ----
@@ -523,15 +606,14 @@ export const gears: Pattern<Gears> = {
 
 	next(current, now) {
 		if (!current) {
-			const module = round(random(moduleSize.min, moduleSize.max), 1);
-			filledLayout = describeLayout();
-			filledAt = now;
 			const drive: Drive = { position: 0, from: 0, to: 0, start: now, duration: 1 };
 			drive.from = drive.to = pick([-1, 1]) * random(speed.min, speed.max);
+			filledLayout = ""; // the other gears follow right after this
+			filledAt = -Infinity;
 			return {
 				pattern: "gears",
-				module,
-				gears: firstGears(module, now),
+				module: round(random(moduleSize.min, moduleSize.max), 1),
+				gears: [firstGear(now)],
 				drive,
 				nextSwap: now + settled + growTime,
 			};
@@ -539,20 +621,28 @@ export const gears: Pattern<Gears> = {
 		const { module, drive } = current;
 		if (now >= drive.start + drive.duration) return { ...current, drive: nextDrive(drive, now) };
 
-		const isLeaving = ({ leave }: Gear) => leave !== null;
-		const present = current.gears.filter(({ leave }) => leave === null || now < leave + growTime);
+		if (search && search.gears !== current.gears) search = null;
+		if (search) {
+			const gears = continueSearch(now);
+			if (!gears) return null;
+			const pause = Math.min(random(swapPause.min, swapPause.max), turnover / gears.length);
+			return { ...current, gears, nextSwap: Math.max(current.nextSwap, now + pause) };
+		}
+		// One change at a time.
+		if (current.gears.some(({ leave }) => leave !== null)) {
+			const present = current.gears.filter(({ leave }) => leave === null || now < leave + growTime);
+			return present.length < current.gears.length ? { ...current, gears: present } : null;
+		}
 		const moved = describeLayout();
-		if (moved !== filledLayout && now > filledAt + refillInterval && !present.some(isLeaving)) {
+		if (moved !== filledLayout && now > filledAt + refillInterval) {
 			filledLayout = moved;
 			filledAt = now;
-			return { ...current, gears: extend(prune(present, module), module, now + notice) };
+			const steps = extend(prune(current.gears, module), module, now + notice);
+			search = { steps, gears: current.gears, began: now };
+		} else if (now >= current.nextSwap) {
+			search = { steps: replace(current.gears, module, now), gears: current.gears, began: now };
 		}
-		if (now < current.nextSwap || present.some(isLeaving)) return null;
-		const nextSwap = now + random(swapPause.min, swapPause.max);
-		if (now < triedAt + retryInterval) return null;
-		triedAt = now;
-		const swapped = swap(present, module, now);
-		return swapped && { ...current, nextSwap, gears: swapped };
+		return null;
 	},
 
 	draw(scene, now, view) {
