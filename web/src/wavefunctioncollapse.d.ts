@@ -15,6 +15,14 @@ declare module "wavefunctioncollapse" {
 		iterate(iterations: number): boolean; // false if it got stuck
 		isGenerationComplete(): boolean;
 		graphics(): Uint8Array; // RGBA
+
+		// Internal, but needed to continue an existing picture.
+		patterns: number[][]; // the colours of each patch, row by row, as an index into colors
+		colors: number[][]; // RGBA
+		initialize(): void; // once, before anything below
+		clear(): void;
+		ban(cell: number, pattern: number): void; // only once for each pair
+		propagate(): void; // after banning
 	}
 	const wfc: { OverlappingModel: typeof OverlappingModel };
 	export default wfc;

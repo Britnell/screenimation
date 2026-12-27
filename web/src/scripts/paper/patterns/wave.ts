@@ -1,23 +1,73 @@
-// A big pixel picture in the style of a small drawing. It fills in the order in which the
-// algorithm decides on the pixels. Then it starts again with a new one.
+// An endless pixel picture in the style of a small drawing. First it fills the screen, in the order in
+// which the algorithm decides on the pixels. Then it slowly scrolls, with new columns coming in on the right.
 // Unlike in the other patterns, every screen shows the same picture, from its own top left corner.
 // So they all fill up at once, and the picture only has to be as big as the largest screen.
 // Only the master runs the algorithm. Its rounding can differ between browsers, so the result is shared, not a seed.
 import paper from "paper";
-import { collapse, type Picture } from "../collapse";
+import { collapse, createExtender, type Column } from "../collapse";
 import { background, drawing, hue, layout, pixelSize, type Pattern } from "../canvas";
-import { shadeColors } from "../drawing";
+import { shadeColors, type Drawing } from "../drawing";
 
-type Wave = Picture & {
+type Wave = {
 	pattern: "wave";
 	start: number; // in server time (ms)
 	cellSize: number;
+	// The part of the picture that is still needed, plus some columns that aren't in sight yet.
+	columns: Column[];
+	firstColumn: number; // how many have already been dropped on the left
 };
 
 const fillDuration = 8000; // until the last pixel appears (ms)
 const popDuration = 300; // how long each pixel takes to grow (ms)
-const holdDuration = 3000; // how long the finished picture stays (ms)
+const scrollSpeed = 30; // in CSS pixels per second
 const lead = 300; // so every screen has the picture before it starts (ms)
+
+const chunk = 8; // how many columns are added at once, and the fewest to keep ready out of sight
+const workPerFrame = 4; // how long the master works on new columns in each frame (ms)
+const margin = 1000; // new columns have to arrive this long before they come into sight (ms)
+const maxTries = 30; // then the new columns no longer have to fit
+
+// How far the picture has moved to the left, in CSS pixels.
+const scrolled = (start: number, now: number) =>
+	(Math.max(now - start - fillDuration - popDuration, 0) / 1000) * scrollSpeed;
+
+// Only on the master: the new columns it's working on.
+let extender: (ReturnType<typeof createExtender> & { drawing: Drawing; rows: number }) | null = null;
+let job: { wave: Wave; kept: number; tries: number } | null = null; // kept is how many columns it continues from
+
+// Returns the picture with more columns, or null if it has enough or isn't done yet.
+function extend(wave: Wave, drawing: Drawing, width: number, now: number): Wave | null {
+	const { start, cellSize, columns, firstColumn } = wave;
+	const inSight = Math.ceil((scrolled(start, now + margin) + width) / cellSize) - firstColumn;
+	if (columns.length - inSight >= chunk) return null;
+
+	const rows = columns[0].shades.length;
+	if (extender?.drawing !== drawing || extender.rows !== rows) {
+		extender = { ...createExtender(drawing, chunk, rows), drawing, rows };
+		job = null;
+	}
+	if (job?.wave !== wave) {
+		job = { wave, kept: columns.length, tries: 0 };
+		extender.start(columns);
+	}
+
+	const added = extender.work(workPerFrame);
+	if (!added) return null;
+	if (added === "stuck") {
+		job.tries++;
+		// Some edges can't be continued at all, so every few tries also replace a column that isn't in sight yet.
+		if (job.tries % 3 === 0 && job.kept > inSight) job.kept--;
+		extender.start(job.tries < maxTries ? columns.slice(0, job.kept) : []);
+		return null;
+	}
+	// A little extra on the left, for screens whose clock is slightly behind.
+	const dropped = Math.max(Math.floor(scrolled(start, now) / cellSize) - firstColumn - 1, 0);
+	return {
+		...wave,
+		columns: [...columns.slice(dropped, job.kept), ...added],
+		firstColumn: firstColumn + dropped,
+	};
+}
 
 // An image the size of the screen, to draw on with the normal canvas functions.
 const raster = new paper.Raster(new paper.Size(1, 1));
@@ -28,16 +78,19 @@ export const wave: Pattern<Wave> = {
 
 	next(current, now) {
 		if (!drawing) return null;
-		if (current && now < current.start + fillDuration + popDuration + holdDuration) return null;
 		// The widest and the tallest can be different screens.
 		const width = Math.max(...layout.screens.map((screen) => screen.width));
 		const height = Math.max(...layout.screens.map((screen) => screen.height));
+		// It only grows to the right, so it starts again if a taller screen joins.
+		if (current && current.columns[0].shades.length * current.cellSize >= height) {
+			return extend(current, drawing, width, now);
+		}
 		// If it gets stuck, it tries again on the next frame.
-		const picture = collapse(drawing, Math.ceil(width / pixelSize), Math.ceil(height / pixelSize));
-		return picture && { pattern: "wave", ...picture, start: now + lead, cellSize: pixelSize };
+		const columns = collapse(drawing, Math.ceil(width / pixelSize) + chunk, Math.ceil(height / pixelSize));
+		return columns && { pattern: "wave", start: now + lead, cellSize: pixelSize, columns, firstColumn: 0 };
 	},
 
-	draw({ columns, cells, decidedAt, steps, start, cellSize }, now, view) {
+	draw({ start, cellSize, columns, firstColumn }, now, view) {
 		background.fillColor = new paper.Color("black");
 
 		// Sharp on screens with a high pixel density too.
@@ -52,22 +105,29 @@ export const wave: Pattern<Wave> = {
 		const colors = shadeColors(hue);
 		context.clearRect(0, 0, width, height);
 
-		cells.forEach((color, i) => {
-			const appears = start + (decidedAt[i] / steps) * fillDuration;
-			const progress = Math.min((now - appears) / popDuration, 1);
-			if (progress <= 0) return;
-			const size = 1 - (1 - progress) ** 3; // fast at first, then slows down
-			const x = (i % columns) + 0.5;
-			const y = Math.floor(i / columns) + 0.5;
-			// Whole screen pixels, so there are no thin lines between them.
-			const toScreen = (cell: number) => Math.round(cell * cellSize * pixelRatio);
-			const left = toScreen(x - size / 2);
-			const right = toScreen(x + size / 2);
-			const top = toScreen(y - size / 2);
-			const bottom = toScreen(y + size / 2);
-			if (left >= width || top >= height) return; // on a smaller screen
-			context.fillStyle = colors[color];
-			context.fillRect(left, top, right - left, bottom - top);
+		// Whole screen pixels, so there are no thin lines between the cells.
+		const toScreen = (cell: number) => Math.round(cell * cellSize * pixelRatio);
+		const scroll = Math.round(scrolled(start, now) * pixelRatio);
+
+		columns.forEach(({ shades, decidedAt }, i) => {
+			const x = firstColumn + i;
+			if (toScreen(x) - scroll >= width || toScreen(x + 1) - scroll <= 0) return; // out of sight
+			shades.forEach((shade, y) => {
+				let size = 1;
+				if (decidedAt) {
+					const appears = start + decidedAt[y] * fillDuration;
+					const progress = Math.min((now - appears) / popDuration, 1);
+					if (progress <= 0) return;
+					size = 1 - (1 - progress) ** 3; // fast at first, then slows down
+				}
+				const left = toScreen(x + 0.5 - size / 2) - scroll;
+				const right = toScreen(x + 0.5 + size / 2) - scroll;
+				const top = toScreen(y + 0.5 - size / 2);
+				const bottom = toScreen(y + 0.5 + size / 2);
+				if (top >= height) return; // on a smaller screen
+				context.fillStyle = colors[shade];
+				context.fillRect(left, top, right - left, bottom - top);
+			});
 		});
 	},
 };
