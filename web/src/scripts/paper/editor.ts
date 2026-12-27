@@ -1,13 +1,16 @@
-// The pixel editor: a pencil, a tool that fills an area, and three colours. The page needs components/PixelEditor.astro.
+// The pixel editor: a pencil, tools that fill, copy, cut and paste an area, and three colours. The page needs components/PixelEditor.astro.
 import { resizeDrawing, shadeColors, type Drawing } from "./drawing";
 
 const editor = document.querySelector<HTMLElement>("#editor")!;
 const canvas = editor.querySelector<HTMLCanvasElement>("canvas")!; // one canvas pixel per pixel of the drawing
 const context = canvas.getContext("2d")!;
 const swatches = [...editor.querySelectorAll<HTMLButtonElement>(".swatch")]; // in the order of the shades
-const areaButton = editor.querySelector<HTMLButtonElement>("#editor-area")!;
+const toolButtons = [...editor.querySelectorAll<HTMLButtonElement>("[data-tool]")]; // all except the pencil
+const pasteButton = editor.querySelector<HTMLButtonElement>('[data-tool="paste"]')!;
 const sizeSelect = editor.querySelector<HTMLSelectElement>("#editor-size")!;
 const sizes = [...sizeSelect.options];
+
+type Tool = "pencil" | "area" | "copy" | "cut" | "paste";
 
 let drawing: Drawing = { id: "", name: "", width: 1, height: 1, shades: [0] };
 let colors: string[] = [];
@@ -15,13 +18,23 @@ let shade = 0; // that the tools draw with
 let onDone: (drawing: Drawing) => void = () => {};
 // x and y are the last pixel. The second press on an area always finishes it.
 let stroke: { pointer: number; x: number; y: number; second: boolean } | null = null;
-let filling = false; // whether the area tool is selected, instead of the pencil
+let tool: Tool = "pencil";
+// What was copied or cut last. It's kept when the editor closes, to paste it into another drawing.
+let clip: { width: number; height: number; shades: number[] } | null = null;
 let corner: { x: number; y: number } | null = null; // where the area starts, once it has been pressed
-let preview: number[] = []; // the pixels that show what would be drawn
+// The pixels that show what would be drawn or copied. Without a shade of their own, they get the selected one.
+let preview: { i: number; shade?: number }[] = [];
+const maxUndos = 10;
+let history: Drawing[] = []; // the drawing before each of the last changes, oldest first
+let latest = drawing; // a copy of the drawing after the last change
+
+const copy = (original: Drawing): Drawing => ({ ...original, shades: [...original.shades] });
 
 // Edits a copy. It's only passed on when the user taps Done.
 export function openEditor(original: Drawing, hue: number, done: (drawing: Drawing) => void) {
-	drawing = { ...original, shades: [...original.shades] };
+	drawing = copy(original);
+	latest = copy(original);
+	history = [];
 	colors = shadeColors(hue);
 	onDone = done;
 	drawAll();
@@ -40,6 +53,25 @@ export const isEditorOpen = () => !editor.hidden;
 function close() {
 	stroke = null;
 	editor.hidden = true;
+}
+
+// Call after every finished change, so that it can be undone. Does nothing if no pixel is different.
+function remember() {
+	const sameSize = drawing.width === latest.width && drawing.height === latest.height;
+	if (sameSize && drawing.shades.every((value, i) => value === latest.shades[i])) return;
+	history = [...history, latest].slice(-maxUndos);
+	latest = copy(drawing);
+}
+
+function undo() {
+	// An area that was only started isn't a change yet, so just drop it.
+	if (corner) return cancelArea();
+	const previous = history.pop();
+	if (!previous) return;
+	latest = previous;
+	drawing = copy(previous);
+	sizeSelect.value = `${drawing.width}×${drawing.height}`;
+	drawAll();
 }
 
 function drawAll() {
@@ -61,12 +93,15 @@ function selectShade(value: number) {
 	setPreview(preview); // in the new colour
 }
 
-function setPreview(pixels: number[]) {
-	preview.forEach(drawPixel); // removes the old one
+function setPreview(pixels: typeof preview) {
+	preview.forEach(({ i }) => drawPixel(i)); // removes the old one
 	preview = pixels;
 	context.globalAlpha = 0.6;
-	context.fillStyle = colors[shade];
-	preview.forEach((i) => context.fillRect(i % drawing.width, Math.floor(i / drawing.width), 1, 1));
+	preview.forEach((pixel) => {
+		// Grey when copying or cutting, as that doesn't draw with the selected colour.
+		context.fillStyle = tool === "copy" || tool === "cut" ? "#888" : colors[pixel.shade ?? shade];
+		context.fillRect(pixel.i % drawing.width, Math.floor(pixel.i / drawing.width), 1, 1);
+	});
 	context.globalAlpha = 1;
 }
 
@@ -75,12 +110,18 @@ function cancelArea() {
 	setPreview([]);
 }
 
-function selectTool(area: boolean) {
-	filling = area;
+function selectTool(value: Tool) {
+	if (value === "paste" && !clip) return;
+	tool = value;
 	stroke = null;
 	cancelArea();
-	areaButton.setAttribute("aria-pressed", String(filling));
+	toolButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.tool === tool)));
 }
+
+// Selecting a tool again goes back to the pencil.
+const toggleTool = (value: Tool) => selectTool(tool === value ? "pencil" : value);
+
+const selectsArea = () => tool === "area" || tool === "copy" || tool === "cut";
 
 // The position in the list of shades, or null outside the drawing.
 const indexOf = (x: number, y: number) =>
@@ -103,43 +144,69 @@ function pixelAt(event: PointerEvent) {
 	};
 }
 
-// The area from the corner to the pointer, or else just the pixel under the mouse.
+// The copied pixels, with their middle at x and y. Leaves out what's outside the drawing.
+function clipAt(x: number, y: number) {
+	const pixels: typeof preview = [];
+	if (!clip) return pixels;
+	const { width, height, shades } = clip;
+	const left = x - Math.floor(width / 2);
+	const top = y - Math.floor(height / 2);
+	shades.forEach((shade, n) => {
+		const i = indexOf(left + (n % width), top + Math.floor(n / width));
+		if (i !== null) pixels.push({ i, shade });
+	});
+	return pixels;
+}
+
+// What would be pasted, the area from the corner to the pointer, or else just the pixel under the mouse.
 function showPreview(event: PointerEvent) {
 	const { x, y } = pixelAt(event);
+	const hovers = event.pointerType !== "touch"; // a finger can't
+	if (tool === "paste") {
+		setPreview(stroke || hovers ? clipAt(x, y) : []);
+		return;
+	}
 	if (!corner) {
-		const i = event.pointerType === "touch" ? null : indexOf(x, y); // a finger can't hover
-		setPreview(i === null ? [] : [i]);
+		const i = hovers ? indexOf(x, y) : null;
+		setPreview(i === null ? [] : [{ i }]);
 		return;
 	}
 	// Outside the drawing, the area ends at the edge.
 	const endX = Math.min(Math.max(x, 0), drawing.width - 1);
 	const endY = Math.min(Math.max(y, 0), drawing.height - 1);
-	const pixels: number[] = [];
+	const pixels: typeof preview = [];
 	for (let row = Math.min(corner.y, endY); row <= Math.max(corner.y, endY); row++) {
 		for (let column = Math.min(corner.x, endX); column <= Math.max(corner.x, endX); column++) {
-			pixels.push(row * drawing.width + column);
+			pixels.push({ i: row * drawing.width + column });
 		}
 	}
 	setPreview(pixels);
 }
 
+// Copies the pixels in the preview, which are a full rectangle, row by row.
+function copyArea() {
+	const width = (preview[preview.length - 1].i % drawing.width) - (preview[0].i % drawing.width) + 1;
+	clip = { width, height: preview.length / width, shades: preview.map(({ i }) => drawing.shades[i]) };
+	pasteButton.disabled = false;
+}
+
 canvas.addEventListener("pointerdown", (event) => {
 	if (stroke || event.button !== 0) return;
 	const { x, y } = pixelAt(event);
-	if (filling && !corner && indexOf(x, y) === null) return;
+	if (selectsArea() && !corner && indexOf(x, y) === null) return;
 	canvas.setPointerCapture(event.pointerId);
 	stroke = { pointer: event.pointerId, x, y, second: corner !== null };
-	if (filling) {
-		corner ??= { x, y };
-		showPreview(event);
-	} else {
+	if (tool === "pencil") {
 		paint(x, y);
+		return;
 	}
+	if (selectsArea()) corner ??= { x, y };
+	showPreview(event);
 });
 canvas.addEventListener("pointermove", (event) => {
 	if (stroke && event.pointerId !== stroke.pointer) return;
 	showPreview(event);
-	if (!stroke || filling) return;
+	if (!stroke || tool !== "pencil") return;
 	const { x, y } = pixelAt(event);
 	// A fast pointer skips pixels, so draw a line from the last one.
 	const steps = Math.max(Math.abs(x - stroke.x), Math.abs(y - stroke.y));
@@ -149,13 +216,21 @@ canvas.addEventListener("pointermove", (event) => {
 	stroke.x = x;
 	stroke.y = y;
 });
-// Fills the area after a drag. After a click on one pixel, it waits for a second press instead.
+// Pastes, or uses the area after a drag. After a click on one pixel, it waits for a second press instead.
 canvas.addEventListener("pointerup", (event) => {
-	if (event.pointerId !== stroke?.pointer || !corner) return;
+	if (event.pointerId !== stroke?.pointer || tool === "pencil") return;
+	if (selectsArea() && !corner) return; // it was cancelled
 	showPreview(event);
-	if (preview.length === 1 && !stroke.second) return;
-	preview.forEach((i) => (drawing.shades[i] = shade));
+	if (corner && preview.length === 1 && !stroke.second) return;
+	if (tool === "copy" || tool === "cut") {
+		copyArea();
+		if (tool === "cut") preview.forEach(({ i }) => (drawing.shades[i] = 0));
+		selectTool("paste"); // so the next press puts it somewhere
+	} else {
+		preview.forEach((pixel) => (drawing.shades[pixel.i] = pixel.shade ?? shade));
+	}
 	corner = null;
+	stroke = null;
 	showPreview(event);
 });
 canvas.addEventListener("pointercancel", (event) => {
@@ -166,23 +241,37 @@ canvas.addEventListener("pointerleave", () => {
 });
 canvas.addEventListener("lostpointercapture", (event) => {
 	if (event.pointerId === stroke?.pointer) stroke = null;
+	remember();
 });
 
 swatches.forEach((swatch, i) => swatch.addEventListener("click", () => selectShade(i)));
 document.addEventListener("keydown", (event) => {
 	if (editor.hidden || event.metaKey || event.ctrlKey || event.altKey) return;
-	if (event.key === "Escape") cancelArea();
+	if (event.key === "Escape") {
+		if (corner) cancelArea();
+		else if (tool !== "pencil") selectTool("pencil");
+	}
 	if (["1", "2", "3"].includes(event.key)) selectShade(Number(event.key) - 1);
+	if (event.repeat || stroke) return;
+	const key = event.key.toLowerCase(); // also with caps lock
+	if (key === "z") undo();
+	if (key === "a") toggleTool("area");
+	if (key === "c") toggleTool("copy");
+	if (key === "x") toggleTool("cut");
+	// Doesn't go back to the pencil, as pasting is already selected after copying.
+	if (key === "v" && tool !== "paste") selectTool("paste");
 });
-areaButton.addEventListener("click", () => selectTool(!filling));
+toolButtons.forEach((button) => button.addEventListener("click", () => toggleTool(button.dataset.tool as Tool)));
 editor.querySelector("#editor-clear")!.addEventListener("click", () => {
 	drawing.shades.fill(0);
 	drawAll();
+	remember();
 });
 sizeSelect.addEventListener("change", () => {
 	const [width, height] = sizeSelect.value.split("×").map(Number);
 	drawing = resizeDrawing(drawing, width, height);
 	drawAll();
+	remember();
 	sizeSelect.blur(); // or the spacebar would open it again
 });
 editor.querySelector("#editor-cancel")!.addEventListener("click", close);

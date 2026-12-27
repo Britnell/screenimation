@@ -10,8 +10,17 @@
         <button class="swatch" aria-label="Dark"></button>
         <button class="swatch" aria-label="Normal"></button>
         <button class="swatch" aria-label="Bright"></button>
-        <button id="editor-area" aria-pressed="false">
+        <button data-tool="area" title="A" aria-pressed="false">
             Area
+        </button>
+        <button data-tool="copy" title="C" aria-pressed="false">
+            Copy
+        </button>
+        <button data-tool="cut" title="X" aria-pressed="false">
+            Cut
+        </button>
+        <button data-tool="paste" title="V" aria-pressed="false" disabled>
+            Paste
         </button>
         <button id="editor-clear">Clear</button>
         <select id="editor-size" aria-label="Size">
@@ -61,6 +70,7 @@
         flex-direction: column;
         align-items: center;
         margin-left: 1rem;
+        overflow-y: auto; /* small screens don't fit all the buttons */
     }
     button,
     select {
@@ -69,13 +79,14 @@
         font: 1rem sans-serif;
     }
     .swatch {
+        flex-shrink: 0;
         width: 3rem;
         height: 3rem;
         padding: 0;
         border: 3px solid #fff;
         border-radius: 50%;
     }
-    #editor-area[aria-pressed="true"] {
+    [data-tool][aria-pressed="true"] {
         background: #333;
         color: #fff;
     }

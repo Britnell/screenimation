@@ -95,11 +95,22 @@ export const wave: Pattern<Wave> = {
 		if (trying?.drawing !== drawing || trying.pixelSize !== pixelSize) trying = { drawing, pixelSize, spent: 0 };
 		const started = performance.now();
 		const deadline = started + maxFill - trying.spent;
-		const columns = collapse(drawing, Math.ceil(width / pixelSize) + chunk, Math.ceil(height / pixelSize), deadline);
+		const columns = collapse(
+			drawing,
+			Math.ceil(width / pixelSize) + chunk,
+			Math.ceil(height / pixelSize),
+			deadline,
+		);
 		trying.spent += performance.now() - started;
 		if (!columns && trying.spent < maxFill) return null;
 		trying = null;
-		const scene: Wave = { pattern: "wave", start: now + lead, cellSize: pixelSize, columns: columns ?? [], firstColumn: 0 };
+		const scene: Wave = {
+			pattern: "wave",
+			start: now + lead,
+			cellSize: pixelSize,
+			columns: columns ?? [],
+			firstColumn: 0,
+		};
 		if (!columns) {
 			scene.error = [
 				`"${drawing.name}" is too complex`,
@@ -138,7 +149,12 @@ export const wave: Pattern<Wave> = {
 			error.forEach((line, i) => {
 				context.font = `${i === 0 ? "bold " : ""}${fontSize}px sans-serif`;
 				context.fillStyle = i === 0 ? "white" : "#aaa";
-				context.fillText(line, width / 2, height / 2 + (i - (error.length - 1) / 2) * fontSize * 1.5, width * 0.9);
+				context.fillText(
+					line,
+					width / 2,
+					height / 2 + (i - (error.length - 1) / 2) * fontSize * 1.5,
+					width * 0.9,
+				);
 			});
 			return;
 		}
