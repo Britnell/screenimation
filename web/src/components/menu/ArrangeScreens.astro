@@ -21,7 +21,7 @@
 		</button>
 	</div>
 	<p class="soft">
-		Drag the screens to where they are in the room. Each one shows its number now. The bright one is this screen,
+		Drag the screens to where they are in the room. Each one shows its number now. The filled one is this screen,
 		and the cross is the centre of the picture.
 	</p>
 </section>
@@ -38,7 +38,7 @@
 		display: flex;
 		flex-direction: column;
 		padding: 1rem;
-		background: var(--panel-solid);
+		background: var(--panel);
 	}
 	#arrange header {
 		flex-shrink: 0;
@@ -73,8 +73,8 @@
 		justify-content: center;
 		overflow: hidden;
 		border-radius: 0.5rem;
-		background: var(--darkest);
-		box-shadow: inset 0 0 0 2px var(--darker);
+		background: var(--panel);
+		box-shadow: inset 0 0 0 2px var(--fill);
 		font-size: 2rem;
 		font-weight: 600;
 		line-height: 1.1;
@@ -83,9 +83,9 @@
 		touch-action: none;
 	}
 	#layout .own {
-		background: var(--lightest);
+		background: var(--text);
 		box-shadow: none;
-		color: var(--ink);
+		color: var(--panel);
 	}
 	/* The part you can grab is larger than the cross. */
 	#center {
@@ -118,7 +118,7 @@
 		bottom: 0.375rem;
 		left: 0.375rem;
 		border-radius: 50%;
-		background: var(--panel-solid);
+		background: var(--panel);
 	}
 	/* Over the map, so nothing moves when it appears. */
 	#ui #reset-center {
@@ -126,6 +126,6 @@
 		z-index: 2;
 		right: 0.5rem;
 		bottom: 0.5rem;
-		background: var(--panel-solid);
+		background: var(--panel);
 	}
 </style>

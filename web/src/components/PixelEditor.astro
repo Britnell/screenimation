@@ -49,7 +49,7 @@
         left: 0;
         box-sizing: border-box;
         padding: 1rem;
-        background: var(--panel-solid);
+        background: var(--panel);
         color: var(--text);
         font:
             400 0.9375rem/1.3 system-ui,
@@ -110,7 +110,7 @@
         text-align-last: center;
     }
     option {
-        background: var(--panel-solid);
+        background: var(--panel);
         color: var(--text);
     }
     button:focus,
@@ -139,12 +139,12 @@
     }
     .swatch[aria-pressed="true"] {
         box-shadow:
-            0 0 0 2px var(--panel-solid),
+            0 0 0 2px var(--panel),
             0 0 0 4px var(--text);
     }
     [data-tool][aria-pressed="true"] {
-        background: var(--lightest);
-        color: var(--ink);
+        background: var(--text);
+        color: var(--panel);
     }
     #editor-close {
         display: flex;
@@ -152,8 +152,8 @@
         margin-top: 0.75rem;
     }
     #editor-done {
-        background: var(--lightest);
-        color: var(--ink);
+        background: var(--text);
+        color: var(--panel);
         font-weight: 600;
     }
     @media (orientation: portrait) {

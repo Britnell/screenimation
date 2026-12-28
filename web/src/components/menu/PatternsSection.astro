@@ -44,7 +44,7 @@ import Icon from "../Icon.astro";
 		display: block;
 		padding-top: 100%;
 		border-radius: 0.625rem;
-		background-color: var(--lighter);
+		background-color: var(--preview);
 		background-position: center;
 		background-size: cover;
 		background-blend-mode: multiply;
@@ -60,8 +60,8 @@ import Icon from "../Icon.astro";
 	}
 	.tile[aria-current="true"] .picture {
 		box-shadow:
-			0 0 0 2px var(--panel-solid),
-			0 0 0 5px var(--lightest);
+			0 0 0 2px var(--panel),
+			0 0 0 5px var(--text);
 	}
 	.tile[aria-current="true"] .name {
 		color: var(--text);
@@ -80,7 +80,7 @@ import Icon from "../Icon.astro";
 		width: 1.5rem;
 		height: 1.5rem;
 		border-radius: 50%;
-		background: var(--text)
+		background: #fff
 			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12.5l3.5 3.5L17 8.5'/%3E%3C/svg%3E");
 	}
 	.picking .tile.skipped .picture::after {
@@ -112,7 +112,7 @@ import Icon from "../Icon.astro";
 		top: -0.25rem;
 		margin: 0 -1rem 0.75rem;
 		padding: 0.25rem 1rem 0.5rem;
-		background: var(--panel-solid);
+		background: var(--panel);
 	}
 	#pick-bar p {
 		flex: 1;
