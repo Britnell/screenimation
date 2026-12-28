@@ -31,6 +31,7 @@
             <option>48×48</option>
             <option>64×64</option>
         </select>
+        <button id="editor-remove" hidden></button>
         <div id="editor-close">
             <button id="editor-cancel">Cancel</button>
             <button id="editor-done">Done</button>
@@ -120,6 +121,9 @@
     select:focus-visible {
         outline: 3px solid var(--text);
         outline-offset: -3px;
+    }
+    button[hidden] {
+        display: none;
     }
     button:disabled {
         opacity: 0.4;

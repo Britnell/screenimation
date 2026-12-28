@@ -1,5 +1,5 @@
 // The menu: opens with a tap on the canvas, on any screen, and changes things for all of them. The pop-up with the
-// options of the pattern (options.ts) opens and closes with it.
+// colour and the options of the pattern (options.ts) opens and closes with it.
 // This file has the parts that are always there. Each section has its own file.
 import { catalog } from "../catalog";
 import {
@@ -21,7 +21,7 @@ import { find, findAll } from "./dom";
 import { showOptions, tickOptions } from "./options";
 import { scrollToCurrent, showPatterns } from "./patterns";
 import { isArranging, setArranging } from "./screens";
-import { isAsleep, tickSleep } from "./sleep";
+import { tickSleep } from "./sleep";
 import { updateTint } from "./tint";
 
 const closeAfter = 45_000; // without use (ms)
@@ -41,7 +41,8 @@ function openMenu() {
 	updateTint();
 	showSection(section);
 	showOptions();
-	showPlaying();
+	tickColor();
+	showPlayback();
 	menu.getBoundingClientRect(); // so it slides in from its old place
 	ui.classList.remove("away");
 	document.body.classList.add("menu-open");
@@ -90,12 +91,12 @@ function tick(time: number) {
 	if (!isOpen()) return;
 	requestAnimationFrame(tick);
 	updateTint();
-	if (section === "color") tickColor();
 	if (time - lastSecond < 500) return;
 	lastSecond = time;
-	showPlaying();
+	showPlayback();
+	tickColor();
 	tickSleep();
-	if (section === "device") tickDevice();
+	if (section === "settings") tickDevice();
 }
 
 function showSection(id: string) {
@@ -112,8 +113,7 @@ function showSection(id: string) {
 		showPatterns();
 		scrollToCurrent();
 	}
-	if (id === "color") tickColor();
-	if (id === "device") tickDevice();
+	if (id === "settings") tickDevice();
 	tickSleep();
 }
 
@@ -122,13 +122,7 @@ function setText(element: HTMLElement, text: string) {
 	if (element.textContent !== text) element.textContent = text;
 }
 
-function showPlaying() {
-	const entry = catalog.find((item) => item.pattern.name === pattern);
-	const asleep = isAsleep();
-	const minutes = settings.shuffleMinutes;
-	const shuffleNote = `Changes every ${minutes === 1 ? "minute" : `${minutes} min`}`;
-	setText(find("#playing-name"), asleep ? "Asleep" : (entry?.label ?? ""));
-	setText(find("#playing-note"), asleep ? "All screens are dark" : settings.shuffle ? shuffleNote : "");
+function showPlayback() {
 	find("#shuffle").setAttribute("aria-pressed", String(settings.shuffle));
 	tickOptions();
 }
@@ -177,7 +171,7 @@ document.addEventListener("keydown", (event) => {
 		applyScreen();
 	}
 	// Starts the current pattern again on every screen, unless the key is meant for a control.
-	if (event.code === "Space" && !(event.target as HTMLElement).closest("button, input, select, a, [role=slider]")) {
+	if (event.code === "Space" && !(event.target as HTMLElement).closest("button, input, select, a")) {
 		event.preventDefault();
 		choosePattern(pattern);
 	}
@@ -229,5 +223,5 @@ function showNumber() {
 onChange((change) => {
 	if (change === "layout" || change === "identify") showNumber();
 	if (change === "connection") find("#offline").hidden = isConnected();
-	if ((change === "settings" || change === "pattern") && isOpen()) showPlaying();
+	if ((change === "settings" || change === "pattern") && isOpen()) showPlayback();
 });

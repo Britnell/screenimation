@@ -9,6 +9,7 @@ const shadeIn = (swatch: HTMLElement) => Number(swatch.dataset.shade);
 const toolButtons = [...editor.querySelectorAll<HTMLButtonElement>("[data-tool]")]; // all except the pencil
 const pasteButton = editor.querySelector<HTMLButtonElement>('[data-tool="paste"]')!;
 const sizeSelect = editor.querySelector<HTMLSelectElement>("#editor-size")!;
+const removeButton = editor.querySelector<HTMLButtonElement>("#editor-remove")!;
 const sizes = [...sizeSelect.options];
 
 type Tool = "pencil" | "area" | "copy" | "cut" | "paste";
@@ -18,6 +19,9 @@ let colors: string[] = [];
 let shade = 0; // that the tools draw with
 let opened = drawing; // what it looked like when the editor opened
 let onDone: (drawing: Drawing) => void = () => {};
+// The button to delete the drawing, or to go back to the original of a template. Not every drawing has one.
+type Removal = { label: string; remove: () => void };
+let removal: Removal | undefined;
 // x and y are the last pixel. The second press on an area always finishes it.
 let stroke: { pointer: number; x: number; y: number; second: boolean } | null = null;
 let tool: Tool = "pencil";
@@ -33,13 +37,15 @@ let latest = drawing; // a copy of the drawing after the last change
 const copy = (original: Drawing): Drawing => ({ ...original, shades: [...original.shades] });
 
 // Edits a copy. It's only passed on when the user taps Done.
-export function openEditor(original: Drawing, hue: number, done: (drawing: Drawing) => void) {
+export function openEditor(original: Drawing, hue: number, done: (drawing: Drawing) => void, canRemove?: Removal) {
 	drawing = copy(original);
 	latest = copy(original);
 	opened = original;
 	history = [];
 	colors = shadeColors(hue);
 	onDone = done;
+	removal = canRemove;
+	askToRemove(false);
 	drawAll();
 	// Templates can have other sizes, so add theirs to the list.
 	const size = `${drawing.width}×${drawing.height}`;
@@ -59,6 +65,7 @@ const isSame = (a: Drawing, b: Drawing) =>
 
 function close() {
 	stroke = null;
+	clearTimeout(confirmTimer);
 	editor.hidden = true;
 }
 
@@ -283,6 +290,21 @@ sizeSelect.addEventListener("change", () => {
 	drawAll();
 	remember();
 	sizeSelect.blur(); // or the spacebar would open it again
+});
+// Takes a second tap, as it can't be undone.
+let confirmTimer: number | undefined;
+let asking = false;
+function askToRemove(ask: boolean) {
+	clearTimeout(confirmTimer);
+	asking = ask;
+	removeButton.hidden = !removal;
+	removeButton.textContent = ask ? "Tap again to confirm" : (removal?.label ?? "");
+	if (ask) confirmTimer = window.setTimeout(() => askToRemove(false), 4000);
+}
+removeButton.addEventListener("click", () => {
+	if (!asking) return askToRemove(true);
+	close();
+	removal?.remove();
 });
 editor.querySelector("#editor-cancel")!.addEventListener("click", close);
 editor.querySelector("#editor-done")!.addEventListener("click", () => {

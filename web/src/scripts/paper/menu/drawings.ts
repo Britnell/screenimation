@@ -8,8 +8,6 @@ import { onTint } from "./tint";
 
 const list = find("#drawings");
 const newButton = find("#new-drawing");
-const resetButton = find("#reset-drawing");
-const deleteButton = find("#delete-drawing");
 const templates: string[] = JSON.parse(find("#options").dataset.templates!);
 const isTemplate = (id: string) => templates.includes(id);
 
@@ -17,6 +15,7 @@ const warn = (error: unknown) => console.warn("can't show the drawings", error);
 const isVisible = () => list.offsetParent !== null;
 
 let shown: Drawing[] = [];
+let savedIds: string[] = []; // on this device. Only edited templates are
 const buttons = new Map<string, HTMLButtonElement>();
 let outdated = true; // whether the list may have changed since it was last shown
 
@@ -33,6 +32,7 @@ export function showDrawings() {
 async function update() {
 	outdated = false;
 	const saved = await listDrawings();
+	savedIds = saved.map((item) => item.id);
 	const own = saved.filter((item) => !isTemplate(item.id));
 	// It can also come from another device, and then it isn't saved on this one.
 	if (drawing && !isTemplate(drawing.id) && !own.some((item) => item.id === drawing!.id)) own.push(drawing);
@@ -56,10 +56,6 @@ async function update() {
 	}
 	list.append(newButton);
 	colorThumbnails(true);
-
-	const isSaved = saved.some((item) => item.id === drawing?.id);
-	resetButton.hidden = !drawing || !isSaved || !isTemplate(drawing.id);
-	deleteButton.hidden = !drawing || !isSaved || isTemplate(drawing.id);
 }
 
 // The first tap shows the drawing on all screens, the next one opens it in the editor.
@@ -94,10 +90,20 @@ function colorThumbnails(force = false) {
 }
 
 function edit(original: Drawing) {
-	openEditor(original, hue, async (edited) => {
+	const { id } = original;
+	const save = async (edited: Drawing) => {
 		await saveDrawing(edited).catch((error) => console.warn("can't save the drawing", error));
 		shareDrawing(edited);
-	});
+	};
+	// A template goes back to its original, and your own drawing makes way for the first template.
+	const remove = async () => {
+		await deleteDrawing(id);
+		outdated = true;
+		if (id === drawing?.id) shareDrawing(await loadDrawing(isTemplate(id) ? id : templates[0]));
+		else showDrawings(); // another device has chosen a different one in the meantime
+	};
+	const label = isTemplate(id) ? "Use original" : "Delete drawing";
+	openEditor(original, hue, save, savedIds.includes(id) ? { label, remove } : undefined);
 }
 
 newButton.addEventListener("click", () => {
@@ -105,33 +111,9 @@ newButton.addEventListener("click", () => {
 	const numbers = shown.map(({ name }) => Number(name.replace("Drawing ", ""))).filter(Number.isFinite);
 	edit(newDrawing(`Drawing ${Math.max(0, ...numbers) + 1}`));
 });
-resetButton.addEventListener("click", async () => {
-	if (!drawing) return;
-	const { id } = drawing;
-	await deleteDrawing(id);
-	shareDrawing(await loadTemplate(id));
-});
-
-// Deleting takes a second tap.
-let confirmTimer: number | undefined;
-function askToDelete(asking: boolean) {
-	clearTimeout(confirmTimer);
-	deleteButton.classList.toggle("asking", asking);
-	deleteButton.textContent = asking ? "Tap again to delete" : "Delete";
-	if (asking) confirmTimer = window.setTimeout(() => askToDelete(false), 4000);
-}
-deleteButton.addEventListener("click", async () => {
-	if (!deleteButton.classList.contains("asking")) return askToDelete(true);
-	askToDelete(false);
-	if (!drawing) return;
-	await deleteDrawing(drawing.id);
-	shareDrawing(await loadDrawing(templates[0]));
-});
-
 onTint(() => colorThumbnails());
 onChange((change) => {
 	if (change !== "drawing") return;
 	outdated = true;
-	askToDelete(false);
 	if (isVisible()) showDrawings();
 });

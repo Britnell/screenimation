@@ -1,14 +1,20 @@
 ---
-// The pop-up on the left (at the top of upright phones), to adjust what's showing now: its brightness, and the options
-// of the current pattern.
+// The pop-up on the left (at the top of upright phones), to adjust what's showing now: the colour, the brightness, and
+// the options of the current pattern.
 import Icon from "../Icon.astro";
+import ColorOptions from "./ColorOptions.astro";
 
 interface Props {
 	templates: string[];
 }
 ---
 
-<section id="options" aria-label="Adjust the pattern" data-templates={JSON.stringify(Astro.props.templates)}>
+<section
+	id="options"
+	aria-label="Colour, brightness and pattern"
+	data-templates={JSON.stringify(Astro.props.templates)}
+>
+	<ColorOptions />
 	<label id="brightness-label" class="slider">
 		<span>Brightness</span>
 		<input id="brightness" type="range" min="0.1" max="1" step="0.01" />
@@ -23,12 +29,6 @@ interface Props {
 				<span>New</span>
 			</button>
 		</div>
-		<button id="reset-drawing" class="pill" hidden>
-			Use original
-		</button>
-		<button id="delete-drawing" class="pill" hidden>
-			Delete
-		</button>
 	</div>
 	<label id="pixel-size-label" class="slider">
 		<span>Pixel size</span>
@@ -66,20 +66,14 @@ interface Props {
 		font-weight: 600;
 	}
 	#drawings {
-		display: flex;
-		margin: 0 -0.875rem;
-		padding: 0.25rem 0.875rem;
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-	#drawings::-webkit-scrollbar {
-		display: none;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, 3.5rem);
+		grid-gap: 0.625rem;
+		padding: 0.25rem;
 	}
 	#ui #drawings button {
-		flex-shrink: 0;
-		width: 3.75rem;
-		height: 3.75rem;
-		margin-right: 0.625rem;
+		width: 3.5rem;
+		height: 3.5rem;
 		overflow: hidden;
 		border-radius: 0.625rem;
 	}
@@ -102,9 +96,6 @@ interface Props {
 		justify-content: center;
 		background: var(--field);
 		font-size: 0.75rem;
-	}
-	#ui #drawing-tools .pill {
-		margin-top: 0.5rem;
 	}
 	/* The current one opens in the editor, so it has a pencil. */
 	#drawings button {
@@ -129,7 +120,7 @@ interface Props {
 			right: 0.5rem;
 			left: 0.5rem;
 			max-width: 33rem;
-			max-height: calc(100% - max(60vh, 22rem) - 1rem);
+			max-height: calc(100% - max(46vh, 19rem) - 1rem);
 			margin: 0 auto;
 		}
 		.away #options {
@@ -143,7 +134,7 @@ interface Props {
 		#options {
 			top: 1rem;
 			left: 1rem;
-			width: calc(100vw - 25rem);
+			width: calc(100vw - 22rem);
 			max-width: 20rem;
 			max-height: calc(100% - 2rem);
 		}
@@ -155,8 +146,8 @@ interface Props {
 		#options {
 			top: 0.5rem;
 			left: 0.5rem;
-			width: calc(100vw - 28rem);
-			min-width: calc(38vw - 1rem);
+			width: calc(100vw - 25rem);
+			min-width: calc(44vw - 1rem);
 			max-height: calc(100% - 1rem);
 			padding: 0.75rem;
 			border-radius: 1.25rem;

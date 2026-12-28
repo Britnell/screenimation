@@ -1,4 +1,4 @@
-// The pop-up with the brightness and the options of the current pattern.
+// The pop-up with the colour (color.ts), the brightness and the options of the current pattern.
 import { catalog } from "../catalog";
 import { changeSettings, choosePattern, onChange, pattern, settings } from "../canvas";
 import { find, setSlider } from "./dom";

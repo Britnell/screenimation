@@ -1,10 +1,9 @@
 ---
-// Everything that a tap on the shared canvas opens: the menu, the pop-up to adjust the pattern, and the view to
+// Everything that a tap on the shared canvas opens: the menu, the pop-up with the colour and the pattern's options, and the view to
 // rearrange the screens. The menu is a sheet at the bottom of phones, and a panel on the right of anything wider.
 // The scripts are in scripts/paper/menu, with a file for each section. The colours come from tint.ts.
 import Icon from "../Icon.astro";
 import ArrangeScreens from "./ArrangeScreens.astro";
-import ColorSection from "./ColorSection.astro";
 import DeviceSection from "./DeviceSection.astro";
 import PatternOptions from "./PatternOptions.astro";
 import PatternsSection from "./PatternsSection.astro";
@@ -17,21 +16,15 @@ interface Props {
 
 const tabs = [
 	{ id: "patterns", label: "Patterns", icon: "patterns" },
-	{ id: "color", label: "Colour", icon: "colour" },
 	{ id: "screens", label: "Screens", icon: "screens" },
-	{ id: "sleep", label: "Sleep", icon: "sleep" },
-	{ id: "device", label: "This device", icon: "device" },
+	{ id: "settings", label: "Settings", icon: "settings" },
 ] as const;
 ---
 
 <div id="ui" class="away" hidden>
 	<section id="menu" role="dialog" aria-label="Menu" tabindex="-1">
 		<button id="menu-handle" aria-label="Taller menu" aria-expanded="false"></button>
-		<header id="playing">
-			<div id="playing-text">
-				<h2 id="playing-name"></h2>
-				<p id="playing-note"></p>
-			</div>
+		<header id="playback">
 			<button id="shuffle" class="round" aria-label="Shuffle" title="Shuffle" aria-pressed="false">
 				<Icon name="shuffle" />
 			</button>
@@ -49,16 +42,11 @@ const tabs = [
 			<div id="section-patterns" role="tabpanel" aria-labelledby="tab-patterns">
 				<PatternsSection />
 			</div>
-			<div id="section-color" role="tabpanel" aria-labelledby="tab-color" hidden>
-				<ColorSection />
-			</div>
 			<div id="section-screens" role="tabpanel" aria-labelledby="tab-screens" hidden>
 				<ScreensSection />
 			</div>
-			<div id="section-sleep" role="tabpanel" aria-labelledby="tab-sleep" hidden>
+			<div id="section-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
 				<SleepSection />
-			</div>
-			<div id="section-device" role="tabpanel" aria-labelledby="tab-device" hidden>
 				<DeviceSection />
 			</div>
 		</div>
@@ -119,6 +107,9 @@ const tabs = [
 		margin: 1.25rem 0 0.625rem;
 		font-size: 0.9375rem;
 		font-weight: 600;
+	}
+	#ui h3:first-child {
+		margin-top: 0.25rem;
 	}
 	#ui h3 span,
 	#ui .soft {
@@ -187,6 +178,22 @@ const tabs = [
 			background: var(--lightest);
 		}
 	}
+	/* A few options in a row, of which one is chosen */
+	#ui .choice {
+		display: flex;
+		padding: 0.1875rem;
+		border-radius: 1.375rem;
+		background: var(--field);
+	}
+	#ui .choice button {
+		flex: 1;
+		height: 2.375rem;
+		border-radius: 1.1875rem;
+	}
+	#ui .choice [aria-checked="true"] {
+		background: var(--lightest);
+		color: var(--ink);
+	}
 	/* The fill ends at the right edge of the thumb, so there's always something to grab. --at goes from 0 to 1. */
 	#ui input[type="range"] {
 		--end: calc(2.75rem + (100% - 2.75rem) * var(--at, 0));
@@ -224,8 +231,12 @@ const tabs = [
 
 	/* The parts that are always there */
 	#menu-handle {
-		flex-shrink: 0;
-		height: 1.75rem;
+		position: absolute;
+		top: 0;
+		left: 50%;
+		width: 7rem;
+		height: 3.5rem;
+		transform: translateX(-50%);
 		touch-action: none !important;
 	}
 	#menu-handle::before {
@@ -233,45 +244,25 @@ const tabs = [
 		display: block;
 		width: 2.5rem;
 		height: 0.25rem;
-		margin: 0 auto;
+		margin: -1.5rem auto 0;
 		border-radius: 0.125rem;
 		background: var(--soft);
 	}
-	#playing {
+	#playback {
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
-		padding: 0 0.625rem 0.625rem 1.25rem;
+		padding: 0.25rem 0.5rem;
 	}
-	#playing-text {
-		flex: 1;
-		min-width: 0;
-	}
-	#playing-name {
-		overflow: hidden;
-		font-size: 1.625rem;
-		font-weight: 600;
-		line-height: 1.15;
-		letter-spacing: -0.02em;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	#playing-note:empty {
-		display: none;
-	}
-	#playing-note {
-		overflow: hidden;
-		color: var(--soft);
-		font-size: 0.8125rem;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	/* The handle is in between. */
+	#ui #restart {
+		margin-left: auto;
 	}
 	#sections {
 		position: relative;
 		flex: 1;
 		min-height: 0;
-		margin-top: 0.75rem;
-		padding: 0.25rem 1.25rem 1.25rem;
+		padding: 0.25rem 1rem 1rem;
 		overflow-x: hidden;
 		overflow-y: auto;
 		-webkit-overflow-scrolling: touch;
@@ -313,12 +304,11 @@ const tabs = [
 		right: 0;
 		bottom: 0;
 		left: 0;
-		height: 60vh;
-		min-height: 22rem;
+		height: 46vh;
+		min-height: 19rem;
 		max-height: 100%;
 		max-width: 34rem;
 		margin: 0 auto;
-		padding-top: 0.625rem;
 		border-radius: 1.5rem 1.5rem 0 0;
 	}
 	#menu.tall {
@@ -337,12 +327,12 @@ const tabs = [
 		#menu.tall {
 			top: 1rem;
 			right: 1rem;
-			bottom: 1rem;
+			bottom: auto;
 			left: auto;
-			width: 22rem;
-			height: auto;
+			width: 19rem;
+			height: 37rem;
 			min-height: 0;
-			padding-top: 1.25rem;
+			max-height: calc(100% - 2rem);
 			border-radius: 1.5rem;
 			overflow: hidden;
 		}
@@ -354,6 +344,10 @@ const tabs = [
 		}
 		#menu-close {
 			display: flex !important;
+			margin-left: auto !important;
+		}
+		#ui #restart {
+			margin-left: 0;
 		}
 	}
 	/* A phone on its side: no room to waste, so the tabs move to the left edge. */
@@ -363,23 +357,18 @@ const tabs = [
 			top: 0;
 			right: 0;
 			bottom: 0;
-			width: 27rem;
-			max-width: 62vw;
-			padding: 0.5rem 0 0 4.5rem;
+			width: 24rem;
+			height: auto;
+			max-width: 56vw;
+			max-height: none;
+			padding: 0 0 0 4.5rem;
 			border-radius: 1.25rem 0 0 1.25rem;
-		}
-		#playing {
-			padding: 0 0.25rem 0.375rem 0.875rem;
-		}
-		#playing-name {
-			font-size: 1.25rem;
 		}
 		#ui .round {
 			width: 2.75rem;
 			height: 2.75rem;
 		}
 		#sections {
-			margin-top: 0.5rem;
 			padding: 0.25rem 0.875rem 0.875rem;
 		}
 		#tabs {
