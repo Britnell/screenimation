@@ -1,6 +1,5 @@
 ---
-// The pop-up on the left (at the top of upright phones), to adjust what's showing now: the colour, the brightness, and
-// the options of the current pattern.
+// What's showing now: the colour, the size, the brightness and the drawings.
 import Icon from "../Icon.astro";
 import ColorOptions from "./ColorOptions.astro";
 
@@ -9,49 +8,34 @@ interface Props {
 }
 ---
 
-<section
-	id="options"
-	aria-label="Colour, brightness and pattern"
-	data-templates={JSON.stringify(Astro.props.templates)}
->
-	<ColorOptions />
-	{/* Of whatever the current pattern is made of. The script knows which setting that is. */}
-	<label id="size-label" class="slider">
-		<span>Size</span>
-		<input id="size" type="range" />
-	</label>
-	<label id="brightness-label" class="slider">
-		<span>Brightness</span>
-		<input id="brightness" type="range" min="0.1" max="1" step="0.01" />
-	</label>
-	<button id="wake" class="pill bright" hidden>
-		Wake up
-	</button>
-	<div id="drawing-tools">
-		<div id="drawings" role="group" aria-label="Drawing">
-			<button id="new-drawing" aria-label="New drawing">
-				<Icon name="plus" />
-				<span>New</span>
-			</button>
-		</div>
+<ColorOptions />
+{/* Of whatever the current pattern is made of. The script knows which setting that is. */}
+<label id="size-label" class="slider">
+	<span>Size</span>
+	<input id="size" type="range" />
+</label>
+<label id="brightness-label" class="slider">
+	<span>Brightness</span>
+	<input id="brightness" type="range" min="0.1" max="1" step="0.01" />
+</label>
+<button id="wake" class="pill bright" hidden>
+	Wake up
+</button>
+<div id="drawing-tools" data-templates={JSON.stringify(Astro.props.templates)}>
+	<div id="drawings" role="group" aria-label="Drawing">
+		<button id="new-drawing" aria-label="New drawing">
+			<Icon name="plus" />
+			<span>New</span>
+		</button>
 	</div>
-</section>
+</div>
+<button id="restart" class="pill">
+	<Icon name="restart" />
+	Restart
+</button>
 
 <style is:global>
-	#options {
-		position: fixed;
-		z-index: 1;
-		box-sizing: border-box;
-		padding: 0.875rem;
-		overflow-x: hidden;
-		overflow-y: auto;
-		border-radius: 1.5rem;
-		border: 1px solid var(--border);
-		background: var(--panel);
-		will-change: transform;
-		transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
-	}
-	#options .slider span {
+	#section-config .slider span {
 		width: 4.75rem;
 	}
 	#size-label {
@@ -63,6 +47,16 @@ interface Props {
 	#ui #wake {
 		width: 100%;
 		font-weight: 600;
+	}
+	#ui #restart {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		margin-top: 0.75rem;
+	}
+	#restart .icon {
+		margin-right: 0.5rem;
 	}
 	#drawings {
 		display: grid;
@@ -110,51 +104,5 @@ interface Props {
 		border-radius: 50%;
 		background: #fff
 			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17l.7-3L15 6.7l2.3 2.3L10 16.3z'/%3E%3C/svg%3E");
-	}
-
-	/* Above the sheet, in the part that it leaves free */
-	@media (orientation: portrait) {
-		#options {
-			top: 0.5rem;
-			right: 0.5rem;
-			left: 0.5rem;
-			max-width: 33rem;
-			max-height: calc(100% - max(46vh, 19rem) - 1rem);
-			margin: 0 auto;
-		}
-		.away #options {
-			transform: translateY(calc(-100% - 0.5rem));
-		}
-		#menu.tall ~ #options {
-			visibility: hidden;
-		}
-	}
-	@media (orientation: landscape) {
-		#options {
-			top: 1rem;
-			left: 1rem;
-			width: calc(100vw - 22rem);
-			max-width: 20rem;
-			max-height: calc(100% - 2rem);
-		}
-		.away #options {
-			transform: translateX(calc(-100% - 1rem));
-		}
-	}
-	@media (orientation: landscape) and (max-height: 30rem) {
-		#options {
-			top: 0.5rem;
-			left: 0.5rem;
-			width: calc(100vw - 25rem);
-			min-width: calc(44vw - 1rem);
-			max-height: calc(100% - 1rem);
-			padding: 0.75rem;
-			border-radius: 1.25rem;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		#options {
-			transition: none;
-		}
 	}
 </style>

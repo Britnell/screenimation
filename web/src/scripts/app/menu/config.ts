@@ -1,4 +1,4 @@
-// The pop-up with the colour (color.ts), the brightness and the options of the current pattern.
+// The config tab: the brightness, and the size and drawings of the current pattern. The colour is in color.ts.
 import { catalog } from "../catalog";
 import { changeSettings, choosePattern, onChange, pattern, settings } from "../canvas";
 import { find, setSlider } from "./dom";
@@ -18,8 +18,8 @@ type SizeName = keyof typeof sizes;
 let sizeName: SizeName | undefined; // of the current pattern, if it has one
 let resizing = false; // while the slider is dragged, so changes from other devices don't move it back
 
-// Call this when the pop-up opens too, as the drawings only load once they're in view.
-export function showOptions() {
+// Call this when the tab opens too, as the drawings only load once they're in view.
+export function showConfig() {
 	const available = catalog.find((entry) => entry.pattern.name === pattern)?.options ?? [];
 	find("#drawing-tools").hidden = !available.includes("drawing");
 	sizeName = (Object.keys(sizes) as SizeName[]).find((name) => available.includes(name));
@@ -30,7 +30,7 @@ export function showOptions() {
 }
 
 // The brightness has no use in the dark, so then there's a button to wake up instead.
-export function tickOptions() {
+export function tickConfig() {
 	const asleep = isAsleep();
 	find("#brightness-label").hidden = asleep;
 	find("#wake").hidden = !asleep;
@@ -49,6 +49,7 @@ function showSettings() {
 }
 
 find("#wake").addEventListener("click", wakeUp);
+find("#restart").addEventListener("click", () => choosePattern(pattern));
 brightness.addEventListener("input", () => changeSettings({ brightness: brightness.valueAsNumber }));
 size.addEventListener("input", () => {
 	resizing = true;
@@ -65,5 +66,5 @@ size.addEventListener("change", () => {
 
 onChange((change) => {
 	if (change === "settings") showSettings();
-	if (change === "pattern") showOptions();
+	if (change === "pattern") showConfig();
 });
