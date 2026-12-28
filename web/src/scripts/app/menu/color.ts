@@ -1,4 +1,4 @@
-// The colour, in the pop-up: your own, from the slider, or daylight.
+// The colour, in the config tab: your own, from the slider, or daylight.
 import { toCss } from "../../color";
 import { changeSettings, onChange, serverTime, settings, utcOffset } from "../canvas";
 import { daylightAt, localHour } from "../colorModes";

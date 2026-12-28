@@ -31,7 +31,7 @@ Where things are, in `web/src/scripts/` unless noted:
 - `app/settings.ts`: all settings. The server imports it too, so it can't use the browser.
 - `app/colorModes.ts`: own colour and daylight. `color.ts`: `palette()`, the colours that patterns draw with.
 - `app/surface.ts`: for patterns that draw with plain canvas functions, which is faster with many shapes.
-- `app/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right and a pop-up with the colour, the brightness and the current pattern's options on the left. Rearranging the screens has its own full-screen view. The interface is always grey, light or dark like the device's theme (colours in `Menu.astro`). Only the preview pictures and the colour slider show colour.
+- `app/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right, almost full screen on phones. The playback buttons are always at the top, with a dropdown of the patterns below them (not in the Patterns tab). There are three tabs: Config (colour, size, brightness, drawings), Patterns (the gallery and shuffle) and Settings (sleep, this device, screens). Rearranging the screens has its own full-screen view. The interface is always grey, light or dark like the device's theme (colours in `Menu.astro`). Only the preview pictures and the colour slider show colour.
 - `server/app.ts`: the server's side, with the master and shuffle.
 
 To add a pattern: write its file, add it to `catalog.ts`, and put a small greyscale preview in `web/public/previews/<name>`, like the others. Without a preview the menu shows a gradient.

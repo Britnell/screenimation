@@ -10,6 +10,7 @@ type Screen = Size & Position;
 
 const maxSilence = 120_000; // ms
 const maxSavedPositions = 100; // every new tab adds one
+const maxHistory = 100; // patterns
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isPosition = (value: unknown): value is Position =>
@@ -71,6 +72,8 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
 
   let shuffleTimer: NodeJS.Timeout | undefined;
   const shown = new Set<string>(); // by shuffle or by hand, since all patterns have had their turn
+
+  const history: string[] = []; // what was shown before the current one, for the previous button. Latest last
 
   const saveState = () => save({ settings, pattern, drawing, center, positions: Object.fromEntries(savedPositions) });
 
@@ -150,7 +153,9 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
   }
 
   // The master starts the new pattern as soon as it hears about it.
-  function show(name: string) {
+  function show(name: string, remember = true) {
+    if (remember && pattern && name !== pattern) history.push(pattern);
+    if (history.length > maxHistory) history.shift();
     pattern = name;
     startRun();
     shown.add(name);
@@ -180,13 +185,32 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     else restartShuffle(); // nothing to move on to, but that can change
   }
 
+  // Back to what was playing before, also if shuffle chose that. If there's nothing left, to the one above it in the menu.
+  function showPrevious() {
+    if (!patterns.length) return;
+    let name = history.pop();
+    while (name && !patterns.includes(name)) name = history.pop();
+    show(name ?? patterns.at(patterns.indexOf(pattern) - 1)!, false);
+  }
+
+  // Whoever chooses something wants to see it.
+  function wakeUp() {
+    if (settings.sleepAt !== null && Date.now() >= settings.sleepAt) changeSettings({ sleepAt: null });
+  }
+
   function changeSettings(value: unknown) {
     const { sleepSince, ...changes } = validSettings(value);
+    const startsShuffle = changes.shuffle && !settings.shuffle;
     settings = { ...settings, ...changes };
     if ("sleepAt" in changes) settings.sleepSince = Date.now();
     if ("shuffle" in changes || "shuffleMinutes" in changes) restartShuffle();
     app.emit("settings", settings);
     saveState();
+    // Switching shuffle on also moves on to a random pattern right away.
+    if (startsShuffle) {
+      wakeUp();
+      shuffle();
+    }
   }
 
   function setIdentifying(id: string, on: boolean) {
@@ -248,9 +272,13 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     // Choosing the current pattern again starts it again.
     socket.on("pattern", (value: unknown) => {
       if (typeof value !== "string" || !value) return; // empty if the page was still loading
-      // Whoever chooses something wants to see it, so wake up.
-      if (settings.sleepAt !== null && Date.now() >= settings.sleepAt) changeSettings({ sleepAt: null });
+      wakeUp();
       show(value);
+    });
+
+    socket.on("previous", () => {
+      wakeUp();
+      showPrevious();
     });
 
     // Some of the settings, for all screens. The reply tells the sender that it has arrived.

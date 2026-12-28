@@ -1,11 +1,11 @@
 ---
-// Everything that a tap on the shared canvas opens: the menu, the pop-up with the colour and the pattern's options, and the view to
-// rearrange the screens. The menu is a sheet at the bottom of phones, and a panel on the right of anything wider.
+// Everything that a tap on the shared canvas opens: the menu, and the view to rearrange the screens. The menu is a panel on
+// the right, that fills the whole width of a phone.
 // The scripts are in scripts/app/menu, with a file for each section. The colours are below.
 import Icon from "../Icon.astro";
 import ArrangeScreens from "./ArrangeScreens.astro";
+import ConfigSection from "./ConfigSection.astro";
 import DeviceSection from "./DeviceSection.astro";
-import PatternOptions from "./PatternOptions.astro";
 import PatternsSection from "./PatternsSection.astro";
 import ScreensSection from "./ScreensSection.astro";
 import SleepSection from "./SleepSection.astro";
@@ -15,39 +15,43 @@ interface Props {
 }
 
 const tabs = [
+	{ id: "config", label: "Config", icon: "config" },
 	{ id: "patterns", label: "Patterns", icon: "patterns" },
-	{ id: "screens", label: "Screens", icon: "screens" },
 	{ id: "settings", label: "Settings", icon: "settings" },
 ] as const;
 ---
 
 <div id="ui" class="away" hidden>
 	<section id="menu" role="dialog" aria-label="Menu" tabindex="-1">
-		<button id="menu-handle" aria-label="Taller menu" aria-expanded="false"></button>
 		<header id="playback">
-			<button id="shuffle" class="round" aria-label="Shuffle" title="Shuffle" aria-pressed="false">
-				<Icon name="shuffle" />
-			</button>
-			<button id="restart" class="round" aria-label="Start again" title="Start again">
-				<Icon name="restart" />
+			<button id="previous-pattern" class="round" aria-label="Previous pattern" title="Previous pattern">
+				<Icon name="previous" />
 			</button>
 			<button id="next" class="round" aria-label="Next pattern" title="Next pattern">
 				<Icon name="next" />
+			</button>
+			<button id="shuffle" class="round" aria-label="Shuffle" title="Shuffle" aria-pressed="false">
+				<Icon name="shuffle" />
 			</button>
 			<button id="menu-close" class="round" aria-label="Close" title="Close">
 				<Icon name="close" />
 			</button>
 		</header>
+		{/* The script adds the patterns. */}
+		<div id="pattern-picker">
+			<select id="pattern" aria-label="Pattern"></select>
+		</div>
 		<div id="sections">
-			<div id="section-patterns" role="tabpanel" aria-labelledby="tab-patterns">
-				<PatternsSection />
+			<div id="section-config" role="tabpanel" aria-labelledby="tab-config">
+				<ConfigSection templates={Astro.props.templates} />
 			</div>
-			<div id="section-screens" role="tabpanel" aria-labelledby="tab-screens" hidden>
-				<ScreensSection />
+			<div id="section-patterns" role="tabpanel" aria-labelledby="tab-patterns" hidden>
+				<PatternsSection />
 			</div>
 			<div id="section-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
 				<SleepSection />
 				<DeviceSection />
+				<ScreensSection />
 			</div>
 		</div>
 		<div id="tabs" role="tablist" aria-label="Sections">
@@ -59,7 +63,6 @@ const tabs = [
 			))}
 		</div>
 	</section>
-	<PatternOptions templates={Astro.props.templates} />
 	<ArrangeScreens />
 </div>
 
@@ -90,6 +93,13 @@ const tabs = [
 	#menu {
 		position: fixed;
 		z-index: 1;
+		top: 0.75rem;
+		right: 0.75rem;
+		bottom: 0.75rem;
+		width: calc(100vw - 1.5rem);
+		max-width: 26rem;
+		overflow: hidden;
+		border-radius: 1.5rem;
 		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
@@ -156,11 +166,13 @@ const tabs = [
 		touch-action: manipulation;
 	}
 	#ui button:focus,
+	#ui select:focus,
 	#ui input:focus,
 	#ui [tabindex]:focus {
 		outline: none;
 	}
 	#ui button:focus-visible,
+	#ui select:focus-visible,
 	#ui input:focus-visible,
 	#ui [tabindex="0"]:focus-visible {
 		outline: 3px solid var(--text);
@@ -253,33 +265,48 @@ const tabs = [
 	}
 
 	/* The parts that are always there */
-	#menu-handle {
-		position: absolute;
-		top: 0;
-		left: 50%;
-		width: 7rem;
-		height: 3.5rem;
-		transform: translateX(-50%);
-		touch-action: none !important;
-	}
-	#menu-handle::before {
-		content: "";
-		display: block;
-		width: 2.5rem;
-		height: 0.25rem;
-		margin: -1.5rem auto 0;
-		border-radius: 0.125rem;
-		background: var(--soft);
-	}
 	#playback {
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		padding: 0.25rem 0.5rem;
 	}
-	/* The handle is in between. */
-	#ui #restart {
+	#ui #menu-close {
 		margin-left: auto;
+	}
+	#pattern-picker {
+		position: relative;
+		flex-shrink: 0;
+		padding: 0 1rem 0.5rem;
+	}
+	#pattern {
+		-webkit-appearance: none;
+		appearance: none;
+		display: block;
+		width: 100%;
+		height: 2.75rem;
+		margin: 0;
+		padding: 0 2.75rem 0 1rem;
+		border: 0;
+		border-radius: 0.875rem;
+		background: var(--field);
+		color: inherit;
+		font: inherit;
+		font-size: 1rem; /* iOS zooms in on anything smaller */
+		cursor: pointer;
+	}
+	/* The arrow */
+	#pattern-picker::after {
+		content: "";
+		position: absolute;
+		top: 1rem;
+		right: 2.125rem;
+		width: 0.5rem;
+		height: 0.5rem;
+		border: solid var(--soft);
+		border-width: 0 2px 2px 0;
+		transform: rotate(45deg);
+		pointer-events: none;
 	}
 	#sections {
 		position: relative;
@@ -323,70 +350,19 @@ const tabs = [
 		background: var(--field);
 	}
 
-	/* A sheet, on anything that stands upright */
-	#menu {
-		right: 0;
-		bottom: 0;
-		left: 0;
-		height: 46vh;
-		min-height: 19rem;
-		max-height: 100%;
-		max-width: 34rem;
-		margin: 0 auto;
-		border-radius: 1.5rem 1.5rem 0 0;
-	}
-	#menu.tall {
-		height: 92vh;
-	}
 	.away #menu {
-		transform: translateY(100%);
+		transform: translateX(calc(100% + 0.75rem));
 	}
-	#menu-close {
-		display: none !important;
-	}
-
-	/* A panel on the side, with the animation next to it */
-	@media (orientation: landscape) {
-		#menu,
-		#menu.tall {
-			top: 1rem;
-			right: 1rem;
-			bottom: auto;
-			left: auto;
-			width: 19rem;
-			height: 37rem;
-			min-height: 0;
-			max-height: calc(100% - 2rem);
-			border-radius: 1.5rem;
-			overflow: hidden;
-		}
-		.away #menu {
-			transform: translateX(calc(100% + 1rem));
-		}
-		#menu-handle {
-			display: none;
-		}
-		#menu-close {
-			display: flex !important;
-			margin-left: auto !important;
-		}
-		#ui #restart {
-			margin-left: 0;
+	/* With room to spare, it doesn't need the full height. */
+	@media (min-width: 40rem) {
+		#menu {
+			max-height: 44rem;
 		}
 	}
-	/* A phone on its side: no room to waste, so the tabs move to the left edge. */
+	/* A phone on its side: not much height, so the tabs move to the left edge. */
 	@media (orientation: landscape) and (max-height: 30rem) {
-		#menu,
-		#menu.tall {
-			top: 0;
-			right: 0;
-			bottom: 0;
-			width: 24rem;
-			height: auto;
-			max-width: 56vw;
-			max-height: none;
-			padding: 0 0 0 4.5rem;
-			border-radius: 1.25rem 0 0 1.25rem;
+		#menu {
+			padding-left: 4.5rem;
 		}
 		#ui .round {
 			width: 2.75rem;
@@ -394,6 +370,9 @@ const tabs = [
 		}
 		#sections {
 			padding: 0.25rem 0.875rem 0.875rem;
+		}
+		#pattern-picker {
+			padding: 0 0.875rem 0.5rem;
 		}
 		#tabs {
 			position: absolute;

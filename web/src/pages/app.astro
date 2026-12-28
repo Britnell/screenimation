@@ -42,6 +42,7 @@ const templates = readdirSync("public/wfc")
         overflow: hidden;
         background: #000;
         touch-action: manipulation; /* no zoom with a double tap */
+        overscroll-behavior: none; /* a swipe down closes the menu, and must not reload the page */
     }
     #number[hidden],
     #offline[hidden] {
@@ -63,9 +64,10 @@ const templates = readdirSync("public/wfc")
         height: 100vh;
         pointer-events: none;
     }
-    /* Which screen this is, while they're being rearranged somewhere. In the middle of what the menu leaves free. */
+    /* Which screen this is, while they're being rearranged somewhere. On top of the menu. */
     #number {
         position: fixed;
+        z-index: 2;
         top: 50%;
         left: 50%;
         width: 11rem;
@@ -80,21 +82,6 @@ const templates = readdirSync("public/wfc")
             sans-serif;
         text-align: center;
         pointer-events: none;
-    }
-    @media (orientation: portrait) {
-        .menu-open #number {
-            top: 27vh;
-        }
-    }
-    @media (orientation: landscape) {
-        .menu-open #number {
-            left: calc((100vw - 20rem) / 2);
-        }
-    }
-    @media (orientation: landscape) and (max-height: 30rem) {
-        .menu-open #number {
-            left: 22vw;
-        }
     }
     #offline {
         position: fixed;

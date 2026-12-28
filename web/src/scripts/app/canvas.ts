@@ -239,6 +239,9 @@ function sendSettings() {
 // Starts it on every screen, this one too. The current pattern starts again, which it needs for a new pixel size.
 export const choosePattern = (name: string) => socket.emit("pattern", name);
 
+// Back to the pattern that was playing before. The server remembers them, as shuffle and other screens choose too.
+export const playPrevious = () => socket.emit("previous");
+
 // Shows this drawing on every screen, this one too. Tile picks it up by itself. Any other pattern makes way for wave.
 export function shareDrawing(value: Drawing) {
 	socket.emit("drawing", value);

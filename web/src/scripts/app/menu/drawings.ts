@@ -8,7 +8,7 @@ import { onTint } from "./tint";
 
 const list = find("#drawings");
 const newButton = find("#new-drawing");
-const templates: string[] = JSON.parse(find("#options").dataset.templates!);
+const templates: string[] = JSON.parse(find("#drawing-tools").dataset.templates!);
 const isTemplate = (id: string) => templates.includes(id);
 
 const warn = (error: unknown) => console.warn("can't show the drawings", error);
@@ -74,7 +74,8 @@ function createButton({ id }: Drawing) {
 let shownHue: number | null = null;
 function colorThumbnails(force = false) {
 	const rounded = Math.round(hue);
-	if ((rounded === shownHue && !force) || !isVisible()) return;
+	if (force) shownHue = null; // also if they aren't in view now, so they're drawn once they are
+	if (rounded === shownHue || !isVisible()) return;
 	shownHue = rounded;
 	const colors = shadeColors(rounded);
 	for (const { id, width, height, shades } of shown) {

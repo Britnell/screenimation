@@ -1,5 +1,4 @@
-// The menu: opens with a tap on the canvas, on any screen, and changes things for all of them. The pop-up with the
-// colour and the options of the pattern (options.ts) opens and closes with it.
+// The menu: opens with a tap on the canvas, on any screen, and changes things for all of them.
 // This file has the parts that are always there. Each section has its own file.
 import { catalog } from "../catalog";
 import {
@@ -11,14 +10,15 @@ import {
 	onChange,
 	ownId,
 	pattern,
+	playPrevious,
 	settings,
 } from "../canvas";
 import { isEditorOpen } from "../editor";
 import { applyScreen, isOn, setOn } from "../../screen";
 import { tickColor } from "./color";
+import { showConfig, tickConfig } from "./config";
 import { tickDevice } from "./device";
 import { find, findAll } from "./dom";
-import { showOptions, tickOptions } from "./options";
 import { scrollToCurrent, showPatterns } from "./patterns";
 import { isArranging, setArranging } from "./screens";
 import { tickSleep } from "./sleep";
@@ -32,20 +32,19 @@ const menu = find("#menu");
 const sections = find("#sections");
 const tabs = findAll<HTMLButtonElement>("#tabs button");
 const number = find("#number");
+const picker = find<HTMLSelectElement>("#pattern");
 
 const isOpen = () => !ui.hidden && !ui.classList.contains("away");
-let section = "patterns";
+let section = "config";
 
 function openMenu() {
 	ui.hidden = false;
 	updateTint();
 	showSection(section);
-	showOptions();
 	tickColor();
 	showPlayback();
 	menu.getBoundingClientRect(); // so it slides in from its old place
 	ui.classList.remove("away");
-	document.body.classList.add("menu-open");
 	menu.focus({ preventScroll: true });
 	keepOpen();
 	requestAnimationFrame(tick);
@@ -54,9 +53,7 @@ function openMenu() {
 function closeMenu() {
 	setArranging(false);
 	ui.classList.add("away");
-	document.body.classList.remove("menu-open");
 	clearTimeout(closeTimer);
-	setTall(false);
 	window.setTimeout(() => {
 		if (!isOpen()) ui.hidden = true;
 	}, 260); // after it has slid out
@@ -73,7 +70,7 @@ function keepOpen() {
 		() => {
 			if (pressed || isEditorOpen()) return keepOpen();
 			closeMenu();
-			section = "patterns"; // whoever comes by next starts at the beginning
+			section = "config"; // whoever comes by next starts at the beginning
 		},
 		isArranging() ? closeArrangingAfter : closeAfter,
 	);
@@ -108,7 +105,9 @@ function showSection(id: string) {
 		tab.tabIndex = selected ? 0 : -1;
 		find(`#section-${tab.dataset.section}`).hidden = !selected;
 	}
+	find("#pattern-picker").hidden = id === "patterns"; // the gallery already shows them all
 	if (changed) sections.scrollTop = 0;
+	if (id === "config") showConfig();
 	if (id === "patterns") {
 		showPatterns();
 		scrollToCurrent();
@@ -124,21 +123,26 @@ function setText(element: HTMLElement, text: string) {
 
 function showPlayback() {
 	find("#shuffle").setAttribute("aria-pressed", String(settings.shuffle));
-	tickOptions();
+	if (picker.value !== pattern) picker.value = pattern;
+	tickConfig();
 }
 
+// Always in the order of the menu, also during shuffle.
 function playNext() {
 	const names = catalog.map((entry) => entry.pattern.name as string);
-	const allowed = names.filter(
-		(name) => name === pattern || !settings.shuffle || !settings.shuffleSkip.includes(name),
-	);
-	choosePattern(allowed[(allowed.indexOf(pattern) + 1) % allowed.length]);
+	choosePattern(names[(names.indexOf(pattern) + 1) % names.length]);
 }
 
 find("#next").addEventListener("click", playNext);
-find("#restart").addEventListener("click", () => choosePattern(pattern));
+find("#previous-pattern").addEventListener("click", playPrevious);
 find("#shuffle").addEventListener("click", () => changeSettings({ shuffle: !settings.shuffle }));
 find("#menu-close").addEventListener("click", closeMenu);
+
+for (const entry of catalog) picker.add(new Option(entry.label, entry.pattern.name));
+picker.addEventListener("change", () => {
+	choosePattern(picker.value);
+	menu.focus({ preventScroll: true }); // or the keys below would look for a pattern in the list
+});
 
 tabs.forEach((tab, i) => {
 	tab.addEventListener("click", () => showSection(tab.dataset.section!));
@@ -156,16 +160,18 @@ find("#canvas").addEventListener("click", () => (isOpen() ? closeMenu() : openMe
 
 // A mouse or finger leaves the focus on what it touched, and then the spacebar would press that again.
 ui.addEventListener("click", (event) => {
-	if (event.detail) (isArranging() ? find("#arrange") : menu).focus({ preventScroll: true });
+	if (event.detail && event.target !== picker)
+		(isArranging() ? find("#arrange") : menu).focus({ preventScroll: true });
 });
 
 document.addEventListener("keydown", (event) => {
 	if (event.defaultPrevented || isEditorOpen() || event.metaKey || event.ctrlKey || event.altKey) return;
 	if (event.key === "Escape" && isOpen()) isArranging() ? setArranging(false) : closeMenu();
-	if (event.repeat) return;
+	if (event.repeat || event.target === picker) return;
 	const key = event.key.toLowerCase(); // also with caps lock
 	if (key === "m") isOpen() ? closeMenu() : openMenu();
 	if (key === "n") playNext();
+	if (key === "p") playPrevious();
 	if (key === "f") {
 		setOn("fullscreen", !isOn("fullscreen"));
 		applyScreen();
@@ -177,40 +183,58 @@ document.addEventListener("keydown", (event) => {
 	}
 });
 
-// The sheet on phones: drag it up to make it taller, or down to close it. A tap switches the height.
-const handle = find("#menu-handle");
-let pull: { pointer: number; start: number; distance: number } | null = null;
-let wasPulled = false; // a drag ends with a click too
-
-function setTall(tall: boolean) {
-	menu.classList.toggle("tall", tall);
-	handle.setAttribute("aria-expanded", String(tall));
+// Swipes count as soon as the finger is far enough, without waiting for it to let go. Start is called when a finger
+// touches the element, and returns what to do with the swipe, if anything.
+const swipeDistance = 80; // px
+type Direction = "left" | "right" | "up" | "down";
+function onSwipe(element: HTMLElement, start: (target: HTMLElement) => ((direction: Direction) => void) | undefined) {
+	let swipe: { x: number; y: number; done: (direction: Direction) => void } | null = null;
+	element.addEventListener(
+		"touchstart",
+		(event) => {
+			const done = event.touches.length === 1 ? start(event.target as HTMLElement) : undefined;
+			swipe = done ? { x: event.touches[0].clientX, y: event.touches[0].clientY, done } : null;
+		},
+		{ passive: true },
+	);
+	element.addEventListener(
+		"touchmove",
+		(event) => {
+			if (!swipe) return;
+			const x = event.touches[0].clientX - swipe.x;
+			const y = event.touches[0].clientY - swipe.y;
+			const [long, short] = [Math.abs(x), Math.abs(y)].sort((a, b) => b - a);
+			if (long < swipeDistance || long < short * 1.5) return; // too short, or too diagonal
+			const { done } = swipe;
+			swipe = null; // only once per touch
+			done(Math.abs(x) > Math.abs(y) ? (x < 0 ? "left" : "right") : y < 0 ? "up" : "down");
+		},
+		{ passive: true },
+	);
 }
 
-handle.addEventListener("pointerdown", (event) => {
-	if (pull) return;
-	handle.setPointerCapture(event.pointerId);
-	pull = { pointer: event.pointerId, start: event.clientY, distance: 0 };
-	menu.style.transition = "none";
+// Up or down closes the menu, as phones have little space next to it to tap. Where the content can still scroll that
+// way, it scrolls instead. Sliders are left alone.
+onSwipe(menu, (target) => {
+	if (target.closest("input")) return;
+	const { scrollTop, clientHeight, scrollHeight } = sections;
+	const scrolls = sections.contains(target);
+	const canClose = {
+		up: !scrolls || scrollTop + clientHeight >= scrollHeight - 1,
+		down: !scrolls || scrollTop <= 0,
+		left: false,
+		right: false,
+	};
+	return (direction) => canClose[direction] && closeMenu();
 });
-handle.addEventListener("pointermove", (event) => {
-	if (event.pointerId !== pull?.pointer) return;
-	pull.distance = event.clientY - pull.start;
-	menu.style.transform = `translateY(${Math.max(pull.distance, 0)}px)`;
-});
-handle.addEventListener("lostpointercapture", (event) => {
-	if (event.pointerId !== pull?.pointer) return;
-	const { distance } = pull;
-	pull = null;
-	wasPulled = Math.abs(distance) > 10;
-	menu.style.transition = "";
-	menu.style.transform = "";
-	if (distance < -30) setTall(true);
-	if (distance > 60) menu.classList.contains("tall") && distance < 250 ? setTall(false) : closeMenu();
-});
-handle.addEventListener("click", () => {
-	if (!wasPulled) setTall(!menu.classList.contains("tall"));
-	wasPulled = false;
+
+// Left or right on the picture changes the pattern, like turning a page.
+onSwipe(find("#canvas"), () => {
+	if (isOpen()) return;
+	return (direction) => {
+		if (direction === "left") playNext();
+		if (direction === "right") playPrevious();
+	};
 });
 
 // While the screens are being rearranged anywhere, every screen shows which one it is.
