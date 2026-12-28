@@ -6,17 +6,26 @@ import { showDrawings } from "./drawings";
 import { isAsleep, wakeUp } from "./sleep";
 
 const brightness = find<HTMLInputElement>("#brightness");
-const pixelSize = find<HTMLInputElement>("#pixel-size");
-const gridSize = find<HTMLInputElement>("#grid-size");
+const size = find<HTMLInputElement>("#size");
 
-let resizing = false; // while the pixel size is dragged, so changes from other devices don't move it back
+// Every pattern has its own setting for the size, but they all share one slider.
+const sizes = {
+	pixelSize: { min: 20, max: 60, step: 5 },
+	gridSize: { min: 100, max: 400, step: 10 },
+	tileSize: { min: 80, max: 400, step: 10 },
+};
+type SizeName = keyof typeof sizes;
+let sizeName: SizeName | undefined; // of the current pattern, if it has one
+let resizing = false; // while the slider is dragged, so changes from other devices don't move it back
 
 // Call this when the pop-up opens too, as the drawings only load once they're in view.
 export function showOptions() {
 	const available = catalog.find((entry) => entry.pattern.name === pattern)?.options ?? [];
 	find("#drawing-tools").hidden = !available.includes("drawing");
-	find("#pixel-size-label").hidden = !available.includes("pixelSize");
-	find("#grid-size-label").hidden = !available.includes("gridSize");
+	sizeName = (Object.keys(sizes) as SizeName[]).find((name) => available.includes(name));
+	resizing = false;
+	find("#size-label").hidden = !sizeName;
+	showSize();
 	if (available.includes("drawing")) showDrawings();
 }
 
@@ -27,24 +36,30 @@ export function tickOptions() {
 	find("#wake").hidden = !asleep;
 }
 
+function showSize() {
+	if (!sizeName || resizing) return;
+	const { min, max, step } = sizes[sizeName];
+	Object.assign(size, { min, max, step });
+	setSlider(size, settings[sizeName]);
+}
+
 function showSettings() {
 	setSlider(brightness, settings.brightness);
-	setSlider(gridSize, settings.gridSize);
-	if (!resizing) setSlider(pixelSize, settings.pixelSize);
+	showSize();
 }
 
 find("#wake").addEventListener("click", wakeUp);
 brightness.addEventListener("input", () => changeSettings({ brightness: brightness.valueAsNumber }));
-gridSize.addEventListener("input", () => changeSettings({ gridSize: gridSize.valueAsNumber }));
-pixelSize.addEventListener("input", () => {
+size.addEventListener("input", () => {
 	resizing = true;
-	setSlider(pixelSize, pixelSize.valueAsNumber);
+	setSlider(size, size.valueAsNumber);
+	if (sizeName && sizeName !== "pixelSize") changeSettings({ [sizeName]: size.valueAsNumber });
 });
-for (const event of ["change", "pointerup", "pointercancel"])
-	pixelSize.addEventListener(event, () => (resizing = false));
-// Only when it's released, because wave has to start again.
-pixelSize.addEventListener("change", () => {
-	changeSettings({ pixelSize: pixelSize.valueAsNumber });
+for (const event of ["change", "pointerup", "pointercancel"]) size.addEventListener(event, () => (resizing = false));
+// Wave has to start again for another size, so only when the slider is released.
+size.addEventListener("change", () => {
+	if (sizeName !== "pixelSize") return;
+	changeSettings({ pixelSize: size.valueAsNumber });
 	choosePattern("wave");
 });
 

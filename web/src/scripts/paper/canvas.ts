@@ -62,6 +62,7 @@ export let utcOffset = 0; // of the server, in minutes
 export let hue = 0;
 export let gridSize = settings.gridSize;
 export let pixelSize = settings.pixelSize;
+export let tileSize = settings.tileSize;
 
 // What the menu can listen for. Changes with every frame, such as the hue in daylight, aren't included.
 export type Change = "settings" | "pattern" | "drawing" | "layout" | "identify" | "connection";
@@ -189,7 +190,7 @@ function setPattern(value: string, newRun: number) {
 
 function setSettings(value: Settings) {
 	settings = { ...value, ...unconfirmed };
-	({ gridSize, pixelSize } = settings);
+	({ gridSize, pixelSize, tileSize } = settings);
 	notify("settings");
 }
 

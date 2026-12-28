@@ -3,22 +3,27 @@
 // There are only a few different tiles, repeated in a regular arrangement. Every start has another arrangement.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, drawing, hue, type Pattern } from "../canvas";
+import { background, drawing, hue, tileSize, type Pattern } from "../canvas";
 import { shadeColors, type Drawing } from "../drawing";
 import { createSurface } from "../surface";
 
 // Where a tile is in the drawing at the start of a leg, which way it goes and how quickly that turns (radians per second).
-// The position ignores the edges of the drawing. Only when drawing it, it's folded back to within them.
+// The position is in tiles, and ignores the edges of the drawing. Only when drawing it, it's folded back to within them.
 type Tile = { x: number; y: number; angle: number; turn: number };
 type Leg = { start: number; tiles: Tile[] }; // the start is in server time (ms)
-type Tiles = { pattern: "tile"; arrangement: number; legs: Leg[] }; // the current leg and the next one
+type Tiles = {
+	pattern: "tile";
+	arrangement: number;
+	portion: number; // how much of the drawing each tile shows, as a part of its shortest side
+	legs: Leg[]; // the current leg and the next one
+};
 
-const tileSize = 100; // CSS pixels, about. Tiles exactly fill the width of the screen
-const pixelsPerTile = 12; // of the drawing, along each side
-const speed = 0.7; // pixels of the drawing per second, which is about 6 CSS pixels
+// Less shows only a few pixels of a small drawing, and more makes all tiles look the same.
+const minPortion = 1 / 3;
+const maxPortion = 1 / 2;
+const speed = 0.06; // tiles per second
 const maxTurn = 0.05; // radians per second, to either side
 const legDuration = { min: 9000, max: 18_000 }; // until the turn changes (ms)
-const minRoom = 8; // how far a tile can at least go in each direction, in pixels of the drawing. Small drawings are repeated
 
 // Which of the different tiles goes where.
 const mirrored = [0, 1, 2, 1];
@@ -29,13 +34,15 @@ const arrangements: { count: number; tileAt: (column: number, row: number) => nu
 	{ count: 4, tileAt: (column, row) => (column + row) % 4 }, // diagonal lines, further apart
 	{ count: 9, tileAt: (column, row) => mirrored[column % 4] + mirrored[row % 4] * 3 }, // the same to the left and right, and above and below
 ];
+const repeat = 12; // tiles, after which every arrangement starts over
 let lastArrangement = Math.floor(Math.random() * arrangements.length);
 
 const surface = createSurface();
+const wrap = (value: number, size: number) => ((value % size) + size) % size;
 
 // Back and forth between 0 and the end, like something that bounces off both.
 function bounce(value: number, end: number) {
-	const wrapped = ((value % (2 * end)) + 2 * end) % (2 * end);
+	const wrapped = wrap(value, 2 * end);
 	return wrapped > end ? 2 * end - wrapped : wrapped;
 }
 
@@ -74,19 +81,18 @@ function trim(full: Drawing): Drawing {
 	return { ...full, width: newWidth, height: newHeight, shades: trimmed };
 }
 
-// The drawing in the current colours, repeated if it's too small to move around in.
+// The trimmed drawing in the current colours, repeated if it's too small to move around in.
 const image = document.createElement("canvas");
 let trimmed: { from: Drawing; drawing: Drawing } | null = null;
 let painted: { drawing: Drawing; colors: string } | null = null;
 
-function paint(current: Drawing) {
+function paint(current: Drawing, minSize: number) {
 	const colors = shadeColors(hue);
 	const key = colors.join();
 	if (painted?.drawing === current && painted.colors === key) return;
 	painted = { drawing: current, colors: key };
 
 	const { width, height, shades } = current;
-	const minSize = pixelsPerTile + minRoom;
 	image.width = width * Math.ceil(minSize / width);
 	image.height = height * Math.ceil(minSize / height);
 	const context = image.getContext("2d")!;
@@ -111,7 +117,12 @@ export const tile: Pattern<Tiles> = {
 				angle: random(0, 2 * Math.PI),
 				turn: random(-maxTurn, maxTurn),
 			}));
-			return { pattern: "tile", arrangement: lastArrangement, legs: [{ start: now, tiles }] };
+			return {
+				pattern: "tile",
+				arrangement: lastArrangement,
+				portion: random(minPortion, maxPortion),
+				legs: [{ start: now, tiles }],
+			};
 		}
 		const last = current.legs[current.legs.length - 1];
 		if (now < last.start) return null;
@@ -124,35 +135,39 @@ export const tile: Pattern<Tiles> = {
 		return { ...current, legs: [last, { start, tiles }] };
 	},
 
-	draw({ arrangement, legs }, now, view) {
+	draw({ arrangement, portion, legs }, now, view) {
 		background.fillColor = new paper.Color(palette(hue).base);
 		const context = surface.begin(view);
 		if (!drawing) return;
 		if (trimmed?.from !== drawing) trimmed = { from: drawing, drawing: trim(drawing) };
-		paint(trimmed.drawing);
+		// Everything is relative to the drawing, so a larger tile shows the same part of it, only larger.
+		const shortest = Math.min(drawing.width, drawing.height);
+		const pixels = shortest * portion; // of the drawing, along each side of a tile
+		paint(trimmed.drawing, shortest);
 		context.imageSmoothingEnabled = false; // sharp pixels
 
-		const columns = Math.max(Math.round(view.width / tileSize), 1);
-		const size = view.width / columns;
-		const rows = Math.ceil(view.height / size);
-		const firstTop = view.y + (view.height - rows * size) / 2; // cut off equally at the top and bottom
+		// One tile is always in the middle of the screen, so they all grow from there.
+		const middleX = view.x + view.width / 2;
+		const middleY = view.y + view.height / 2;
+		const columns = Math.ceil((view.width / tileSize - 1) / 2); // on each side of the middle one
+		const rows = Math.ceil((view.height / tileSize - 1) / 2);
 		const leg = legs.filter(({ start }) => start <= now).pop() ?? legs[0];
 		const corners = leg.tiles.map((tile) => {
 			const { x, y } = moveAlong(tile, (now - leg.start) / 1000);
-			return { x: bounce(x, image.width - pixelsPerTile), y: bounce(y, image.height - pixelsPerTile) };
+			return { x: bounce(x * pixels, image.width - pixels), y: bounce(y * pixels, image.height - pixels) };
 		});
 		// Whole pixels of the screen, so there are no thin lines between tiles.
 		const { a: ratio, e, f } = context.getTransform();
 		context.setTransform(1, 0, 0, 1, 0, 0);
 
-		for (let row = 0; row < rows; row++) {
-			for (let column = 0; column < columns; column++) {
-				const { x, y } = corners[arrangements[arrangement].tileAt(column, row)];
-				const left = Math.round((view.x + column * size) * ratio + e);
-				const right = Math.round((view.x + (column + 1) * size) * ratio + e);
-				const top = Math.round((firstTop + row * size) * ratio + f);
-				const bottom = Math.round((firstTop + (row + 1) * size) * ratio + f);
-				context.drawImage(image, x, y, pixelsPerTile, pixelsPerTile, left, top, right - left, bottom - top);
+		for (let row = -rows; row <= rows; row++) {
+			for (let column = -columns; column <= columns; column++) {
+				const { x, y } = corners[arrangements[arrangement].tileAt(wrap(column, repeat), wrap(row, repeat))];
+				const left = Math.round((middleX + (column - 0.5) * tileSize) * ratio + e);
+				const right = Math.round((middleX + (column + 0.5) * tileSize) * ratio + e);
+				const top = Math.round((middleY + (row - 0.5) * tileSize) * ratio + f);
+				const bottom = Math.round((middleY + (row + 0.5) * tileSize) * ratio + f);
+				context.drawImage(image, x, y, pixels, pixels, left, top, right - left, bottom - top);
 			}
 		}
 	},

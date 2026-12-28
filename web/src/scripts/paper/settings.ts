@@ -11,6 +11,7 @@ export type Settings = {
 	brightness: number; // of all screens, from 0.1 to 1
 	gridSize: number; // between arms in the arms animation, in CSS pixels
 	pixelSize: number; // of the wave animation, in CSS pixels
+	tileSize: number; // of the tile animation, in CSS pixels
 	shuffle: boolean; // moves on to another pattern by itself
 	shuffleMinutes: number; // how long each pattern stays
 	shuffleSkip: string[]; // names of patterns that shuffle leaves out. New patterns are in by default
@@ -24,6 +25,7 @@ export const defaultSettings: Settings = {
 	brightness: 1,
 	gridSize: 300,
 	pixelSize: 40,
+	tileSize: 200,
 	shuffle: false,
 	shuffleMinutes: 5,
 	shuffleSkip: [],

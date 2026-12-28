@@ -26,14 +26,14 @@ export type Entry = {
 	// Only for whoever makes patterns, the menu treats them all the same.
 	// "each": every screen shows its own, around its own middle. "across": one big picture over all screens.
 	kind: "each" | "across";
-	options?: ("gridSize" | "pixelSize" | "drawing")[]; // settings that only matter for this pattern
+	options?: ("gridSize" | "pixelSize" | "tileSize" | "drawing")[]; // settings that only matter for this pattern. At most one size
 };
 
 export const catalog: Entry[] = [
 	{ pattern: wave, label: "Wave", kind: "each", options: ["drawing", "pixelSize"] },
 	{ pattern: maze, label: "Maze", kind: "each" },
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
-	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing"] },
+	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },
 	{ pattern: stars, label: "Stars", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
 	{ pattern: hilbert, label: "Hilbert", kind: "each" },
