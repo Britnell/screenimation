@@ -44,7 +44,7 @@ paper.setup(canvas);
 
 export const background = new paper.Path({ closed: true });
 
-const socket = io(`http://${location.hostname}:3000/paper`);
+const socket = io(`http://${location.hostname}:3000/app`);
 
 // Everything below is shared by all screens. Only change it with the functions further down.
 export let settings: Settings = { ...defaultSettings };

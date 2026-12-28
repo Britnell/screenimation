@@ -1,5 +1,5 @@
 import { Server } from "socket.io";
-import { startPaper } from "./paper.ts";
+import { startApp } from "./app.ts";
 import { createStore } from "./store.ts";
 
 const port = 3000;
@@ -29,6 +29,6 @@ color.on("connection", (socket) => {
 
 // Kept between restarts, so the phones carry on where they were.
 const store = createStore(new URL("state.json", import.meta.url));
-startPaper(io.of("/paper"), store.load(), store.save);
+startApp(io.of("/app"), store.load(), store.save);
 
 console.log(`Socket.IO server listening on port ${port}`);

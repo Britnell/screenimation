@@ -13,7 +13,7 @@
 			"options": { "useTabs": false, "tabWidth": 2, "singleQuote": true }
 		},
 		{
-			"files": ["web/src/pages/paper.astro", "web/src/components/PixelEditor.astro"],
+			"files": ["web/src/pages/app.astro", "web/src/components/PixelEditor.astro"],
 			"options": { "useTabs": false, "printWidth": 80 }
 		}
 	]

@@ -1,7 +1,7 @@
 // The shared canvas: keeps track of the screens, picks the master and passes on what it chooses. It never opens a port
 // or a file itself, so it can also run with simulated screens.
 import type { Namespace } from "socket.io";
-import { colorModes, defaultSettings, type Settings } from "../web/src/scripts/paper/settings.ts";
+import { colorModes, defaultSettings, type Settings } from "../web/src/scripts/app/settings.ts";
 
 type Size = { width: number; height: number };
 type Position = { x: number; y: number };
@@ -31,7 +31,7 @@ const validSettings = (value: unknown): Partial<Settings> =>
   isObject(value) ? Object.fromEntries(Object.entries(value).filter(([key, item]) => isValid(key, item))) : {};
 
 // Loaded is what was last passed to save, or null.
-export function startPaper(paper: Namespace, loaded: unknown, save: (state: unknown) => void) {
+export function startApp(app: Namespace, loaded: unknown, save: (state: unknown) => void) {
   const saved = isObject(loaded) ? loaded : {};
   let settings: Settings = { ...defaultSettings, ...validSettings(saved.settings) };
 
@@ -107,7 +107,7 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     const list = [...screens].map(([id, screen]) => ({ id, ...screen }));
     const bounds = getBounds();
     const middle = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-    paper.emit("layout", { screens: list, bounds, center: center ?? middle });
+    app.emit("layout", { screens: list, bounds, center: center ?? middle });
   }
 
   // The largest screen is the master, because it's probably the fastest device.
@@ -124,10 +124,10 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     if (scene && (!master || Date.now() - sceneTime > maxSilence)) startRun();
     // For daylight, how many minutes the server's time zone is ahead of UTC.
     const utcOffset = -new Date().getTimezoneOffset();
-    paper.emit("state", { master, pattern, run, scene, settings, drawing, utcOffset });
+    app.emit("state", { master, pattern, run, scene, settings, drawing, utcOffset });
     sendLayout();
     watchMaster();
-    console.log("paper master", master, "screens", Object.fromEntries(screens));
+    console.log("app master", master, "screens", Object.fromEntries(screens));
   }
 
   // Without a scene nothing new appears, so another screen takes over if the master
@@ -154,7 +154,7 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     pattern = name;
     startRun();
     shown.add(name);
-    paper.emit("pattern", pattern, run);
+    app.emit("pattern", pattern, run);
     watchMaster();
     restartShuffle();
     saveState();
@@ -185,20 +185,20 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     settings = { ...settings, ...changes };
     if ("sleepAt" in changes) settings.sleepSince = Date.now();
     if ("shuffle" in changes || "shuffleMinutes" in changes) restartShuffle();
-    paper.emit("settings", settings);
+    app.emit("settings", settings);
     saveState();
   }
 
   function setIdentifying(id: string, on: boolean) {
     if (on) identifying.add(id);
     else if (!identifying.delete(id)) return;
-    paper.emit("identify", identifying.size > 0);
+    app.emit("identify", identifying.size > 0);
   }
 
   if (pattern) shown.add(pattern);
   restartShuffle();
 
-  paper.on("connection", (socket) => {
+  app.on("connection", (socket) => {
     // Screens use this to work out how far their clock is from the server's.
     socket.on("time", (reply: (time: number) => void) => reply(Date.now()));
 
@@ -262,7 +262,7 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
     // The screen that sends this also starts the pattern again.
     socket.on("drawing", (value: unknown) => {
       drawing = value;
-      paper.emit("drawing", drawing);
+      app.emit("drawing", drawing);
       saveState();
     });
 

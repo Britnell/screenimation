@@ -12,7 +12,7 @@ const address = ip && `${ip}:${Astro.url.port || 4321}`;
 
 {address ? (
 	<div class="add-phone">
-		<div class="code" set:html={renderSVG(`http://${address}/paper`, { border: 2 })} />
+		<div class="code" set:html={renderSVG(`http://${address}/app`, { border: 2 })} />
 		<p>
 			Scan this with a phone on the same Wi-Fi, or type
 			<strong>{address}</strong>

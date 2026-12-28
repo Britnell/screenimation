@@ -9,11 +9,13 @@ Still exploring ideas: keep things simple and easy to iterate on.
 pnpm workspace, TypeScript, runs only on the local network.
 
 - `server/`: Socket.IO server (port 3000), coordinates the phones. Node runs the TypeScript directly, no build step.
-- `web/`: Astro app (port 4321), one page per animation, drawn with Canvas 2D (Paper.js).
+- `web/`: Astro app (port 4321), drawn with Canvas 2D (Paper.js).
 
-## Shared canvas (`/paper`)
+## The app (`/app`)
 
-The current focus. All phones together act as windows onto one big picture, and each phone draws only the part it covers. What it's for and how it should feel is in `SPEC.md`: read that before making or changing an animation.
+`/app` is the only route that matters: all work happens there. `/` is just the start page that links to it. `/color` and `/socket` were first tests: ignore them, and don't build on them or use them as examples.
+
+All phones together act as windows onto one big picture, and each phone draws only the part it covers. What it's for and how it should feel is in `SPEC.md`: read that before making or changing an animation.
 
 - **Coordinates:** all screens share one coordinate system, in CSS pixels with y down. Each screen has a position in it, set by dragging the screens in the menu (tap any screen to open it). A phone shifts its drawing by its own position, so a shape can move from one screen to the next.
 - **Sync:** every phone runs the same animation code. The server picks one screen as the master, which makes the random choices (e.g. where a ripple starts, and when). The server passes those on to all screens, never images or frames.
@@ -24,13 +26,13 @@ The current focus. All phones together act as windows onto one big picture, and 
 
 Where things are, in `web/src/scripts/` unless noted:
 
-- `paper/canvas.ts`: connection, clock, state, and playing the patterns.
-- `paper/patterns/`: one file per pattern. `paper/catalog.ts` lists them, for the menu and shuffle.
-- `paper/settings.ts`: all settings. The server imports it too, so it can't use the browser.
-- `paper/colorModes.ts`: own colour and daylight. `color.ts`: `palette()`, the colours that patterns draw with.
-- `paper/surface.ts`: for patterns that draw with plain canvas functions, which is faster with many shapes.
-- `paper/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right and a pop-up with the colour, the brightness and the current pattern's options on the left. Rearranging the screens has its own full-screen view. The interface is always grey, light or dark like the device's theme (colours in `Menu.astro`). Only the preview pictures and the colour slider show colour.
-- `server/paper.ts`: the server's side, with the master and shuffle.
+- `app/canvas.ts`: connection, clock, state, and playing the patterns.
+- `app/patterns/`: one file per pattern. `app/catalog.ts` lists them, for the menu and shuffle.
+- `app/settings.ts`: all settings. The server imports it too, so it can't use the browser.
+- `app/colorModes.ts`: own colour and daylight. `color.ts`: `palette()`, the colours that patterns draw with.
+- `app/surface.ts`: for patterns that draw with plain canvas functions, which is faster with many shapes.
+- `app/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right and a pop-up with the colour, the brightness and the current pattern's options on the left. Rearranging the screens has its own full-screen view. The interface is always grey, light or dark like the device's theme (colours in `Menu.astro`). Only the preview pictures and the colour slider show colour.
+- `server/app.ts`: the server's side, with the master and shuffle.
 
 To add a pattern: write its file, add it to `catalog.ts`, and put a small greyscale preview in `web/public/previews/<name>`, like the others. Without a preview the menu shows a gradient.
 

@@ -11,7 +11,7 @@ const templates = readdirSync("public/wfc")
     .sort();
 ---
 
-<Layout title="Paper">
+<Layout title="Screenimation">
     <div id="stage">
         <canvas
             id="canvas"
@@ -28,9 +28,9 @@ const templates = readdirSync("public/wfc")
     <PixelEditor />
 
     <script>
-        import { play } from "../scripts/paper/canvas";
-        import { catalog } from "../scripts/paper/catalog";
-        import "../scripts/paper/menu";
+        import { play } from "../scripts/app/canvas";
+        import { catalog } from "../scripts/app/catalog";
+        import "../scripts/app/menu";
 
         play(catalog.map((entry) => entry.pattern));
     </script>
