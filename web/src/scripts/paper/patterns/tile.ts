@@ -4,7 +4,7 @@
 import paper from "paper";
 import { palette, random } from "../../color";
 import { background, drawing, hue, type Pattern } from "../canvas";
-import type { Drawing } from "../drawing";
+import { shadeColors, type Drawing } from "../drawing";
 import { createSurface } from "../surface";
 
 // Where a tile starts in the drawing, from 0 to 1 of its size, and which way it goes from there.
@@ -34,7 +34,7 @@ const wrap = (value: number, size: number) => ((value % size) + size) % size;
 // Without the empty edges, apart from one row and column to keep shapes apart. Otherwise many tiles would be empty.
 function trim(full: Drawing): Drawing {
 	const { width, height, shades } = full;
-	const counts = [0, 0, 0];
+	const counts = [0, 0, 0, 0, 0];
 	for (const shade of shades) counts[shade]++;
 	const empty = counts.indexOf(Math.max(...counts)); // the most common shade
 	const filled = shades.map((shade, i) => (shade === empty ? -1 : i)).filter((i) => i >= 0);
@@ -58,11 +58,10 @@ let trimmed: { from: Drawing; drawing: Drawing } | null = null;
 let painted: { drawing: Drawing; colors: string } | null = null;
 
 function paint(current: Drawing) {
-	const { darker, base, lightest } = palette(hue);
-	const shadeColors = [darker, base, lightest];
-	const colors = shadeColors.join();
-	if (painted?.drawing === current && painted.colors === colors) return;
-	painted = { drawing: current, colors };
+	const colors = shadeColors(hue);
+	const key = colors.join();
+	if (painted?.drawing === current && painted.colors === key) return;
+	painted = { drawing: current, colors: key };
 
 	const { width, height, shades } = current;
 	image.width = width + pixelsPerTile + 1;
@@ -70,7 +69,7 @@ function paint(current: Drawing) {
 	const context = image.getContext("2d")!;
 	for (let y = 0; y < image.height; y++) {
 		for (let x = 0; x < image.width; x++) {
-			context.fillStyle = shadeColors[shades[(y % height) * width + (x % width)]];
+			context.fillStyle = colors[shades[(y % height) * width + (x % width)]];
 			context.fillRect(x, y, 1, 1);
 		}
 	}

@@ -15,12 +15,21 @@ const ground = true; // whether the bottom of the drawing only appears at the bo
 // Checking which cells are decided is the slowest part, so on large grids it only happens after every few steps.
 const maxChecks = 200; // roughly
 
+// The colour that stands for each shade. All channels are fully on or off, so a mix never looks like another shade.
+const codes = [
+	[255, 0, 0],
+	[0, 255, 0],
+	[0, 0, 255],
+	[255, 255, 0],
+	[0, 255, 255],
+];
+const shadeOfCode = (red: number, green: number, blue: number) =>
+	codes.findIndex((code) => code[0] === red && code[1] === green && code[2] === blue);
+
 function createModel({ width, height, shades }: Drawing, columns: number, rows: number) {
-	// Red, green and blue stand for the three shades, so a mix of two never looks like the third.
 	const data = new Uint8ClampedArray(shades.length * 4);
 	shades.forEach((shade, i) => {
-		data[i * 4 + shade] = 255;
-		data[i * 4 + 3] = 255;
+		data.set([...codes[shade], 255], i * 4);
 	});
 	return new wfc.OverlappingModel(data, width, height, patchSize, columns, rows, periodicInput, false, symmetry);
 }
@@ -34,7 +43,12 @@ function restart(
 	fits: (patch: number[], x: number, y: number) => boolean = () => true, // the patch is in shades, row by row
 ) {
 	const { width, height, shades } = drawing;
-	const patches = model.patterns.map((patch) => patch.map((color) => model.colors[color].indexOf(255)));
+	const patches = model.patterns.map((patch) =>
+		patch.map((color) => {
+			const [red, green, blue] = model.colors[color];
+			return shadeOfCode(red, green, blue);
+		}),
+	);
 
 	// The drawing has a ground if its bottom row looks different from its top row.
 	const hasGround = ground && shades.slice(0, width).some((shade, x) => shade !== shades[(height - 1) * width + x]);
@@ -77,8 +91,10 @@ function restart(
 // Only for a finished picture.
 function readColumns(model: ReturnType<typeof createModel>, columns: number, rows: number): Column[] {
 	const pixels = model.graphics();
-	const shadeAt = (x: number, y: number) =>
-		[0, 1, 2].findIndex((shade) => pixels[(y * columns + x) * 4 + shade] === 255);
+	const shadeAt = (x: number, y: number) => {
+		const i = (y * columns + x) * 4;
+		return shadeOfCode(pixels[i], pixels[i + 1], pixels[i + 2]);
+	};
 	return Array.from({ length: columns }, (_, x) => ({
 		shades: Array.from({ length: rows }, (_, y) => shadeAt(x, y)),
 	}));

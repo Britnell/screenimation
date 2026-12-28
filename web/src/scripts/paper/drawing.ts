@@ -1,14 +1,18 @@
-// A small pixel drawing in three shades. The hue slider decides which colours they are.
-import paper from "paper";
-import { shadeOf } from "../color";
+// A small pixel drawing in five shades. The hue slider decides which colours they are.
+import { shadeOf, toCss } from "../color";
 
 // The shade of each pixel, row by row: 0 is dark, 1 is the hue itself and 2 is bright.
+// 3 is even darker and 4 even brighter. Those came later, and saved drawings still have the first three.
 // The id of a template is its file name in public/wfc, without .png.
 export type Drawing = { id: string; name: string; width: number; height: number; shades: number[] };
 
 // The CSS colour of each shade.
-export const shadeColors = (hue: number) =>
-	[0, 0.5, 1].map((shade) => new paper.Color(shadeOf(hue, shade)).toCSS(true));
+export function shadeColors(hue: number) {
+	const darkest = { ...shadeOf(hue, 0), brightness: 0.45 };
+	const brightest = shadeOf(hue, 1);
+	brightest.saturation *= 0.65;
+	return [shadeOf(hue, 0.1), shadeOf(hue, 0.5), shadeOf(hue, 0.9), darkest, brightest].map((color) => toCss(color));
+}
 
 // A dark square to draw on.
 export function newDrawing(name: string): Drawing {

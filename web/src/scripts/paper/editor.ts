@@ -1,10 +1,11 @@
-// The pixel editor: a pencil, tools that fill, copy, cut and paste an area, and three colours. The page needs components/PixelEditor.astro.
+// The pixel editor: a pencil, tools that fill, copy, cut and paste an area, and five colours. The page needs components/PixelEditor.astro.
 import { resizeDrawing, shadeColors, type Drawing } from "./drawing";
 
 const editor = document.querySelector<HTMLElement>("#editor")!;
 const canvas = editor.querySelector<HTMLCanvasElement>("canvas")!; // one canvas pixel per pixel of the drawing
 const context = canvas.getContext("2d")!;
-const swatches = [...editor.querySelectorAll<HTMLButtonElement>(".swatch")]; // in the order of the shades
+const swatches = [...editor.querySelectorAll<HTMLButtonElement>(".swatch")]; // from dark to bright, each with its shade
+const shadeIn = (swatch: HTMLElement) => Number(swatch.dataset.shade);
 const toolButtons = [...editor.querySelectorAll<HTMLButtonElement>("[data-tool]")]; // all except the pencil
 const pasteButton = editor.querySelector<HTMLButtonElement>('[data-tool="paste"]')!;
 const sizeSelect = editor.querySelector<HTMLSelectElement>("#editor-size")!;
@@ -46,7 +47,7 @@ export function openEditor(original: Drawing, hue: number, done: (drawing: Drawi
 	sizeSelect.append(...sizes);
 	if (!sizes.some((option) => option.value === size)) sizeSelect.prepend(new Option(size));
 	sizeSelect.value = size;
-	swatches.forEach((swatch, i) => (swatch.style.background = colors[i]));
+	swatches.forEach((swatch) => (swatch.style.background = colors[shadeIn(swatch)]));
 	selectShade(shade);
 	editor.hidden = false;
 }
@@ -94,7 +95,7 @@ function drawPixel(i: number) {
 
 function selectShade(value: number) {
 	shade = value;
-	swatches.forEach((swatch, i) => swatch.setAttribute("aria-pressed", String(i === shade)));
+	swatches.forEach((swatch) => swatch.setAttribute("aria-pressed", String(shadeIn(swatch) === shade)));
 	setPreview(preview); // in the new colour
 }
 
@@ -249,7 +250,7 @@ canvas.addEventListener("lostpointercapture", (event) => {
 	remember();
 });
 
-swatches.forEach((swatch, i) => swatch.addEventListener("click", () => selectShade(i)));
+swatches.forEach((swatch) => swatch.addEventListener("click", () => selectShade(shadeIn(swatch))));
 document.addEventListener("keydown", (event) => {
 	if (editor.hidden || event.metaKey || event.ctrlKey || event.altKey) return;
 	if (event.key === "Escape") {
@@ -259,7 +260,8 @@ document.addEventListener("keydown", (event) => {
 		else if (isSame(drawing, opened) || confirm("Close without saving your changes?")) close();
 		return;
 	}
-	if (["1", "2", "3"].includes(event.key)) selectShade(Number(event.key) - 1);
+	const swatch = swatches[Number(event.key) - 1];
+	if (swatch) selectShade(shadeIn(swatch));
 	if (event.repeat || stroke) return;
 	const key = event.key.toLowerCase(); // also with caps lock
 	if (key === "z") undo();
