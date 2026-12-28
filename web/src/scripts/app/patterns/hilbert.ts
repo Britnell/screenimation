@@ -7,7 +7,7 @@
 // Every screen shows its own curve around its own middle.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, layout, type Box, type Pattern } from "../canvas";
+import { background, foldSize, hue, layout, type Box, type Pattern } from "../canvas";
 import { createSurface } from "../surface";
 
 type Point = { x: number; y: number };
@@ -24,8 +24,10 @@ type Hilbert = {
 	pan: Pan; // which part of the curve is in the middle of the screen, in pixels from its own middle
 };
 
-const squareSize = 144; // of the coarse grid, in CSS pixels
-const order = 5; // the coarse grid has 2 ** order squares across. Enough for the largest screens
+// Of the coarse grid, in CSS pixels at the largest size. All other distances are for that size too, as smaller sizes
+// only zoom out.
+const squareSize = 144;
+const order = 6; // the coarse grid has 2 ** order squares across. Enough for the largest screens at the smallest size
 const lineWidth = 0.7; // as a fraction of the distance between two parts of the line
 const pause = { min: 1500, max: 4000 }; // between figures (ms). Also gives every screen time to receive the next one
 const folding = { min: 8000, max: 13_000 }; // ms
@@ -175,7 +177,10 @@ function draw(scene: Hilbert, now: number, view: Box) {
 	context.save();
 	const { pan } = scene;
 	const middle = between(pan.from, pan.to, ease((now - pan.start) / pan.duration));
-	context.translate(view.x + view.width / 2 - middle.x, view.y + view.height / 2 - middle.y);
+	const zoom = foldSize / squareSize;
+	context.translate(view.x + view.width / 2, view.y + view.height / 2);
+	context.scale(zoom, zoom);
+	context.translate(-middle.x, -middle.y);
 	context.lineCap = "round";
 
 	const total = scene.bands.reduce((sum, { length }) => sum + length, 0);
@@ -191,7 +196,8 @@ function draw(scene: Hilbert, now: number, view: Box) {
 	};
 
 	const isVisible = ({ x, y }: Square) =>
-		Math.abs(x - middle.x) < view.width / 2 + squareSize && Math.abs(y - middle.y) < view.height / 2 + squareSize;
+		Math.abs(x - middle.x) < view.width / 2 / zoom + squareSize &&
+		Math.abs(y - middle.y) < view.height / 2 / zoom + squareSize;
 	const vertices = squares.map((square, i) => (isVisible(square) ? verticesOf(i, scene, now, middle) : null));
 
 	// Goes along the line, and starts a new stroke wherever its colour or width changes.
@@ -271,8 +277,10 @@ function nextPan(from: Point, now: number): Pan {
 }
 
 // How late the corners of the largest screen are.
-const latest = () =>
-	Math.min(Math.max(...layout.screens.map(({ width, height }) => Math.hypot(width, height) / 2)) * lag, maxLag);
+const latest = () => {
+	const furthest = Math.max(...layout.screens.map(({ width, height }) => Math.hypot(width, height) / 2));
+	return Math.min(((furthest * squareSize) / foldSize) * lag, maxLag);
+};
 
 export const hilbert: Pattern<Hilbert> = {
 	name: "hilbert",

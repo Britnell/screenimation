@@ -63,6 +63,8 @@ export let hue = 0;
 export let gridSize = settings.gridSize;
 export let pixelSize = settings.pixelSize;
 export let tileSize = settings.tileSize;
+export let foldSize = settings.foldSize;
+export let moonSize = settings.moonSize;
 
 // What the menu can listen for. Changes with every frame, such as the hue in daylight, aren't included.
 export type Change = "settings" | "pattern" | "drawing" | "layout" | "identify" | "connection";
@@ -190,7 +192,7 @@ function setPattern(value: string, newRun: number) {
 
 function setSettings(value: Settings) {
 	settings = { ...value, ...unconfirmed };
-	({ gridSize, pixelSize, tileSize } = settings);
+	({ gridSize, pixelSize, tileSize, foldSize, moonSize } = settings);
 	notify("settings");
 }
 
