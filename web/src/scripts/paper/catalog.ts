@@ -11,11 +11,11 @@ import { lava } from "./patterns/lava";
 import { maze } from "./patterns/maze";
 import { metro } from "./patterns/metro";
 import { moons } from "./patterns/moons";
-import { quilt } from "./patterns/quilt";
 import { ripples } from "./patterns/ripples";
 import { rooms } from "./patterns/rooms";
 import { stars } from "./patterns/stars";
 import { sunflower } from "./patterns/sunflower";
+import { tile } from "./patterns/tile";
 import { tracks } from "./patterns/tracks";
 import { wave } from "./patterns/wave";
 import { weave } from "./patterns/weave";
@@ -23,6 +23,7 @@ import { weave } from "./patterns/weave";
 export type Entry = {
 	pattern: Pattern<any>;
 	label: string;
+	// Only for whoever makes patterns, the menu treats them all the same.
 	// "each": every screen shows its own, around its own middle. "across": one big picture over all screens.
 	kind: "each" | "across";
 	options?: ("gridSize" | "pixelSize" | "drawing")[]; // settings that only matter for this pattern
@@ -32,7 +33,7 @@ export const catalog: Entry[] = [
 	{ pattern: wave, label: "Wave", kind: "each", options: ["drawing", "pixelSize"] },
 	{ pattern: maze, label: "Maze", kind: "each" },
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
-	{ pattern: quilt, label: "Quilt", kind: "each", options: ["drawing"] },
+	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing"] },
 	{ pattern: stars, label: "Stars", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
 	{ pattern: hilbert, label: "Hilbert", kind: "each" },

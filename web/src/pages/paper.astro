@@ -63,7 +63,7 @@ const templates = readdirSync("public/wfc")
         height: 100vh;
         pointer-events: none;
     }
-    /* Which screen this is, while the layout is open somewhere. In the middle of what the menu leaves free. */
+    /* Which screen this is, while they're being rearranged somewhere. In the middle of what the menu leaves free. */
     #number {
         position: fixed;
         top: 50%;
@@ -83,12 +83,12 @@ const templates = readdirSync("public/wfc")
     }
     @media (orientation: portrait) {
         .menu-open #number {
-            top: 19vh;
+            top: 24vh;
         }
     }
     @media (orientation: landscape) {
         .menu-open #number {
-            left: calc((100vw - 26rem) / 2);
+            left: calc((100vw - 23rem) / 2);
         }
     }
     @media (orientation: landscape) and (max-height: 30rem) {

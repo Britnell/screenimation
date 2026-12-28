@@ -28,7 +28,7 @@ Working notes for the current big task, so work can continue after a context res
 - [x] Offline renderer (below)
 - [x] Server and sync: one `settings` event, saved to disk, shuffle, colour modes, brightness, sleep timer, crossfade
 - [x] Menu: patterns with previews, colour, screens, this device
-- [x] Each screen: stars, quilt (from your own drawing), hilbert, moons, sunflower, blocks, rooms, weave
+- [x] Each screen: stars, tile (from your own drawing, was quilt), hilbert, moons, sunflower, blocks, rooms, weave
 - [x] Across screens: gears, koi, tracks, metro
   - All 12 are finished, reviewed and in the catalog
 - [x] Add the new patterns to `catalog.ts`, with preview images

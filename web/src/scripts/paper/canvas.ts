@@ -55,7 +55,7 @@ export let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, heigh
 export let master: string | undefined; // the id of a screen in the layout
 export const ownId = () => socket.id; // the same for this screen. It changes with every connection
 export const isConnected = () => socket.connected;
-export let identifying = false; // whether every screen shows its number, because one of them has the layout open
+export let identifying = false; // whether every screen shows its number, because they're being rearranged
 export let utcOffset = 0; // of the server, in minutes
 
 // The same settings, for the patterns. The hue is the one of this moment, so it can also come from the time of day.
@@ -238,10 +238,10 @@ function sendSettings() {
 // Starts it on every screen, this one too. The current pattern starts again, which it needs for a new pixel size.
 export const choosePattern = (name: string) => socket.emit("pattern", name);
 
-// Shows this drawing on every screen, this one too. Quilt picks it up by itself. Any other pattern makes way for wave.
+// Shows this drawing on every screen, this one too. Tile picks it up by itself. Any other pattern makes way for wave.
 export function shareDrawing(value: Drawing) {
 	socket.emit("drawing", value);
-	if (pattern !== "quilt") choosePattern("wave");
+	if (pattern !== "tile") choosePattern("wave");
 }
 
 // Moves a screen, or the centre point if the id is "center".
@@ -313,7 +313,7 @@ function updateFade() {
 function updateColor(now: number) {
 	const color = currentColor(settings, now, utcOffset);
 	hue = Math.round(color.hue * 10) / 10;
-	setTone({ saturation: color.saturation, accent: settings.accent });
+	setTone({ saturation: color.saturation });
 	const brightness = settings.brightness * color.brightness * sleepBrightness(settings, now);
 	const opacity = String(Math.round(brightness * 1000) / 1000);
 	if (stage.style.opacity !== opacity) stage.style.opacity = opacity; // the page behind it is black

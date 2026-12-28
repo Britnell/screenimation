@@ -27,9 +27,9 @@ Where things are, in `web/src/scripts/` unless noted:
 - `paper/canvas.ts`: connection, clock, state, and playing the patterns.
 - `paper/patterns/`: one file per pattern. `paper/catalog.ts` lists them, for the menu and shuffle.
 - `paper/settings.ts`: all settings. The server imports it too, so it can't use the browser.
-- `paper/colorModes.ts`: own colour, daylight and drift. `color.ts`: `palette()`, the colours that patterns draw with.
+- `paper/colorModes.ts`: own colour and daylight. `color.ts`: `palette()`, the colours that patterns draw with.
 - `paper/surface.ts`: for patterns that draw with plain canvas functions, which is faster with many shapes.
-- `paper/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`.
+- `paper/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right and a pop-up with the brightness and the current pattern's options on the left. Rearranging the screens has its own full-screen view.
 - `server/paper.ts`: the server's side, with the master and shuffle.
 
 To add a pattern: write its file, add it to `catalog.ts`, and put a small greyscale preview in `web/public/previews/<name>`, like the others. Without a preview the menu shows a gradient.

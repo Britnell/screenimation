@@ -8,7 +8,7 @@ export const onTint = (listener: () => void) => listeners.push(listener);
 
 let latest = "";
 
-// Cheap if nothing changed, so it can be called with every frame. Whole degrees, or drift would make old phones paint
+// Cheap if nothing changed, so it can be called with every frame. Whole degrees, or daylight would make old phones paint
 // the menu again all the time.
 export function updateTint() {
 	const rounded = Math.round(hue);

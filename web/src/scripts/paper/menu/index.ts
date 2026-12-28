@@ -1,4 +1,5 @@
-// The menu: opens with a tap on the canvas, on any screen, and changes things for all of them.
+// The menu: opens with a tap on the canvas, on any screen, and changes things for all of them. The pop-up with the
+// options of the pattern (options.ts) opens and closes with it.
 // This file has the parts that are always there. Each section has its own file.
 import { catalog } from "../catalog";
 import {
@@ -10,39 +11,39 @@ import {
 	onChange,
 	ownId,
 	pattern,
-	serverTime,
 	settings,
-	showNumbers,
 } from "../canvas";
 import { isEditorOpen } from "../editor";
 import { applyScreen, isOn, setOn } from "../../screen";
 import { tickColor } from "./color";
 import { tickDevice } from "./device";
-import { find, findAll, setSlider } from "./dom";
+import { find, findAll } from "./dom";
+import { showOptions, tickOptions } from "./options";
 import { scrollToCurrent, showPatterns } from "./patterns";
-import { drawLayout } from "./screens";
-import { isAsleep, tickSleep, wakeUp } from "./sleep";
+import { isArranging, setArranging } from "./screens";
+import { isAsleep, tickSleep } from "./sleep";
 import { updateTint } from "./tint";
 
 const closeAfter = 45_000; // without use (ms)
+const closeArrangingAfter = 180_000; // longer, to walk around the room and look at the numbers
 
+const ui = find("#ui"); // the menu and everything that opens with it
 const menu = find("#menu");
 const sections = find("#sections");
 const tabs = findAll<HTMLButtonElement>("#tabs button");
-const brightness = find<HTMLInputElement>("#brightness");
-const wake = find("#wake");
 const number = find("#number");
 
-const isOpen = () => !menu.hidden && !menu.classList.contains("away");
+const isOpen = () => !ui.hidden && !ui.classList.contains("away");
 let section = "patterns";
 
 function openMenu() {
-	menu.hidden = false;
+	ui.hidden = false;
 	updateTint();
 	showSection(section);
+	showOptions();
 	showPlaying();
 	menu.getBoundingClientRect(); // so it slides in from its old place
-	menu.classList.remove("away");
+	ui.classList.remove("away");
 	document.body.classList.add("menu-open");
 	menu.focus({ preventScroll: true });
 	keepOpen();
@@ -50,13 +51,13 @@ function openMenu() {
 }
 
 function closeMenu() {
-	menu.classList.add("away");
+	setArranging(false);
+	ui.classList.add("away");
 	document.body.classList.remove("menu-open");
 	clearTimeout(closeTimer);
-	showNumbers(false);
 	setTall(false);
 	window.setTimeout(() => {
-		if (!isOpen()) menu.hidden = true;
+		if (!isOpen()) ui.hidden = true;
 	}, 260); // after it has slid out
 	(document.activeElement as HTMLElement | null)?.blur();
 }
@@ -67,11 +68,14 @@ let pressed = false;
 function keepOpen() {
 	clearTimeout(closeTimer);
 	if (!isOpen()) return;
-	closeTimer = window.setTimeout(() => {
-		if (pressed || isEditorOpen()) return keepOpen();
-		closeMenu();
-		section = "patterns"; // whoever comes by next starts at the beginning
-	}, closeAfter);
+	closeTimer = window.setTimeout(
+		() => {
+			if (pressed || isEditorOpen()) return keepOpen();
+			closeMenu();
+			section = "patterns"; // whoever comes by next starts at the beginning
+		},
+		isArranging() ? closeArrangingAfter : closeAfter,
+	);
 }
 for (const event of ["pointerdown", "pointermove", "keydown", "input", "wheel"]) {
 	document.addEventListener(event, keepOpen, { passive: true });
@@ -104,13 +108,11 @@ function showSection(id: string) {
 		find(`#section-${tab.dataset.section}`).hidden = !selected;
 	}
 	if (changed) sections.scrollTop = 0;
-	showNumbers(id === "screens");
 	if (id === "patterns") {
 		showPatterns();
 		scrollToCurrent();
 	}
 	if (id === "color") tickColor();
-	if (id === "screens") drawLayout();
 	if (id === "device") tickDevice();
 	tickSleep();
 }
@@ -123,15 +125,12 @@ function setText(element: HTMLElement, text: string) {
 function showPlaying() {
 	const entry = catalog.find((item) => item.pattern.name === pattern);
 	const asleep = isAsleep();
-	const kind = entry?.kind === "across" ? "Across all screens" : "On every screen";
 	const minutes = settings.shuffleMinutes;
 	const shuffleNote = `Changes every ${minutes === 1 ? "minute" : `${minutes} min`}`;
 	setText(find("#playing-name"), asleep ? "Asleep" : (entry?.label ?? ""));
-	setText(find("#playing-note"), asleep ? "All screens are dark" : settings.shuffle ? shuffleNote : kind);
+	setText(find("#playing-note"), asleep ? "All screens are dark" : settings.shuffle ? shuffleNote : "");
 	find("#shuffle").setAttribute("aria-pressed", String(settings.shuffle));
-	brightness.hidden = asleep;
-	wake.hidden = !asleep;
-	setSlider(brightness, settings.brightness);
+	tickOptions();
 }
 
 function playNext() {
@@ -146,8 +145,6 @@ find("#next").addEventListener("click", playNext);
 find("#restart").addEventListener("click", () => choosePattern(pattern));
 find("#shuffle").addEventListener("click", () => changeSettings({ shuffle: !settings.shuffle }));
 find("#menu-close").addEventListener("click", closeMenu);
-wake.addEventListener("click", wakeUp);
-brightness.addEventListener("input", () => changeSettings({ brightness: brightness.valueAsNumber }));
 
 tabs.forEach((tab, i) => {
 	tab.addEventListener("click", () => showSection(tab.dataset.section!));
@@ -164,13 +161,13 @@ tabs.forEach((tab, i) => {
 find("#canvas").addEventListener("click", () => (isOpen() ? closeMenu() : openMenu()));
 
 // A mouse or finger leaves the focus on what it touched, and then the spacebar would press that again.
-menu.addEventListener("click", (event) => {
-	if (event.detail) menu.focus({ preventScroll: true });
+ui.addEventListener("click", (event) => {
+	if (event.detail) (isArranging() ? find("#arrange") : menu).focus({ preventScroll: true });
 });
 
 document.addEventListener("keydown", (event) => {
 	if (event.defaultPrevented || isEditorOpen() || event.metaKey || event.ctrlKey || event.altKey) return;
-	if (event.key === "Escape" && isOpen()) closeMenu();
+	if (event.key === "Escape" && isOpen()) isArranging() ? setArranging(false) : closeMenu();
 	if (event.repeat) return;
 	const key = event.key.toLowerCase(); // also with caps lock
 	if (key === "m") isOpen() ? closeMenu() : openMenu();
@@ -194,7 +191,6 @@ let wasPulled = false; // a drag ends with a click too
 function setTall(tall: boolean) {
 	menu.classList.toggle("tall", tall);
 	handle.setAttribute("aria-expanded", String(tall));
-	if (!menu.hidden && section === "screens") drawLayout();
 }
 
 handle.addEventListener("pointerdown", (event) => {
@@ -223,7 +219,7 @@ handle.addEventListener("click", () => {
 	wasPulled = false;
 });
 
-// While the screens section is open anywhere, every screen shows which one it is.
+// While the screens are being rearranged anywhere, every screen shows which one it is.
 function showNumber() {
 	const index = layout.screens.findIndex(({ id }) => id === ownId());
 	number.hidden = !identifying || index === -1;

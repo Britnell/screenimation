@@ -66,7 +66,7 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
   const stalled = new Set<string>();
   let masterTimer: NodeJS.Timeout | undefined;
 
-  // Screens that want every screen to show its number, because they have the layout open.
+  // Screens that want every screen to show its number, because they're rearranging them.
   const identifying = new Set<string>();
 
   let shuffleTimer: NodeJS.Timeout | undefined;
@@ -181,11 +181,9 @@ export function startPaper(paper: Namespace, loaded: unknown, save: (state: unkn
   }
 
   function changeSettings(value: unknown) {
-    const { colorSince, sleepSince, ...changes } = validSettings(value);
-    const now = Date.now();
+    const { sleepSince, ...changes } = validSettings(value);
     settings = { ...settings, ...changes };
-    if ("hue" in changes || "colorMode" in changes) settings.colorSince = now;
-    if ("sleepAt" in changes) settings.sleepSince = now;
+    if ("sleepAt" in changes) settings.sleepSince = Date.now();
     if ("shuffle" in changes || "shuffleMinutes" in changes) restartShuffle();
     paper.emit("settings", settings);
     saveState();

@@ -1,10 +1,6 @@
 ---
-// The gallery. The script adds a tile for every pattern in the catalog, and puts the options below the chosen one.
+// The gallery. The script adds a tile for every pattern in the catalog.
 import Icon from "../Icon.astro";
-
-interface Props {
-	templates: string[];
-}
 ---
 
 <div id="shuffle-options" hidden>
@@ -29,58 +25,15 @@ interface Props {
 	</button>
 </div>
 
-<h3>
-	On every screen <span>each shows its own</span>
-</h3>
-<div id="tiles-each" class="tiles"></div>
-<h3>
-	Across all screens <span>one big picture</span>
-</h3>
-<div id="tiles-across" class="tiles"></div>
-
-<div id="pattern-options" hidden data-templates={JSON.stringify(Astro.props.templates)}>
-	<div id="drawing-tools">
-		<div id="drawings" role="group" aria-label="Drawing">
-			<button id="new-drawing" aria-label="New drawing">
-				<Icon name="plus" />
-				<span>New</span>
-			</button>
-		</div>
-		<button id="reset-drawing" class="pill" hidden>
-			Use original
-		</button>
-		<button id="delete-drawing" class="pill" hidden>
-			Delete
-		</button>
-	</div>
-	<label id="pixel-size-label" class="slider">
-		<span>Pixel size</span>
-		<input id="pixel-size" type="range" min="20" max="60" step="5" />
-	</label>
-	<label id="grid-size-label" class="slider">
-		<span>Spacing</span>
-		<input id="grid-size" type="range" min="100" max="400" step="10" />
-	</label>
-</div>
+<div id="tiles"></div>
 
 <style is:global>
-	#menu #tiles-each {
+	#tiles {
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
-		/* The options are as wide as the grid. This lets later tiles fill the row above them. */
-		grid-auto-flow: row dense;
 		grid-gap: 0.75rem 0.625rem;
 	}
-	#menu #tiles-across {
-		display: grid;
-		grid-template-columns: repeat(2, 1fr);
-		grid-auto-flow: row dense;
-		grid-gap: 0.75rem 0.625rem;
-	}
-	#section-patterns > h3:first-of-type {
-		margin-top: 0;
-	}
-	#menu .tile {
+	#ui .tile {
 		position: relative;
 		min-width: 0;
 		text-align: center;
@@ -95,9 +48,6 @@ interface Props {
 		background-position: center;
 		background-size: cover;
 		background-blend-mode: multiply;
-	}
-	#tiles-across .picture {
-		padding-top: 63.3%;
 	}
 	.tile .name {
 		display: block;
@@ -167,74 +117,8 @@ interface Props {
 	#pick-bar p {
 		flex: 1;
 	}
-	#menu #pick-bar .pill {
+	#ui #pick-bar .pill {
 		margin-left: 0.5rem;
-	}
-	#pattern-options {
-		grid-column: 1 / -1;
-		min-width: 0;
-		padding: 0.75rem;
-		border-radius: 1rem;
-		background: var(--field);
-	}
-	#drawings {
-		display: flex;
-		margin: -0.25rem -0.75rem 0;
-		padding: 0.25rem 0.75rem;
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-	#drawings::-webkit-scrollbar {
-		display: none;
-	}
-	#menu #drawings button {
-		flex-shrink: 0;
-		width: 3.75rem;
-		height: 3.75rem;
-		margin-right: 0.625rem;
-		overflow: hidden;
-		border-radius: 0.625rem;
-	}
-	#menu #drawings button[aria-pressed="true"] {
-		box-shadow:
-			0 0 0 2px var(--panel-solid),
-			0 0 0 4px var(--lightest);
-	}
-	#drawings canvas {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-		image-rendering: pixelated;
-	}
-	#menu #new-drawing {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		background: var(--field);
-		font-size: 0.75rem;
-	}
-	#menu #drawing-tools .pill {
-		margin-top: 0.625rem;
-	}
-	/* The current one opens in the editor, so it has a pencil. */
-	#drawings button {
-		position: relative;
-	}
-	#drawings [aria-pressed="true"]::after {
-		content: "";
-		position: absolute;
-		right: 0.25rem;
-		bottom: 0.25rem;
-		width: 1.625rem;
-		height: 1.625rem;
-		border-radius: 50%;
-		background: var(--text)
-			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17l.7-3L15 6.7l2.3 2.3L10 16.3z'/%3E%3C/svg%3E");
-	}
-	#menu #grid-size-label {
-		margin-top: 0;
 	}
 	@media (orientation: landscape) and (max-height: 30rem) {
 		#pick-bar {

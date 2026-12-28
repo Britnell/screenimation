@@ -1,4 +1,4 @@
-// The drawings for wave and quilt: the templates, the user's own ones, and the buttons to edit them.
+// The drawings for wave and tile: the templates, the user's own ones, and the buttons to edit them.
 import { drawing, hue, onChange, shareDrawing } from "../canvas";
 import { loadTemplate, newDrawing, shadeColors, type Drawing } from "../drawing";
 import { openEditor } from "../editor";
@@ -10,7 +10,7 @@ const list = find("#drawings");
 const newButton = find("#new-drawing");
 const resetButton = find("#reset-drawing");
 const deleteButton = find("#delete-drawing");
-const templates: string[] = JSON.parse(find("#pattern-options").dataset.templates!);
+const templates: string[] = JSON.parse(find("#options").dataset.templates!);
 const isTemplate = (id: string) => templates.includes(id);
 
 const warn = (error: unknown) => console.warn("can't show the drawings", error);

@@ -4,7 +4,6 @@ import type { Color } from "../color";
 import type { Settings } from "./settings";
 
 const hourMs = 60 * 60 * 1000;
-const driftPeriod = 25 * 60 * 1000; // once around the colour wheel (ms)
 const sleepFade = 5 * 60 * 1000; // how long it takes to fade to black (ms). Less if it's set to sleep sooner
 
 const red = 0;
@@ -56,12 +55,8 @@ export const localHour = (time: number, utcOffset: number) => ((time + utcOffset
 
 // The central hue, and how saturated and bright everything is compared to normal.
 export function currentColor(settings: Settings, time: number, utcOffset: number): Color {
-	const { colorMode, hue, colorSince } = settings;
-	if (colorMode === "daylight") return daylightAt(localHour(time, utcOffset));
-	if (colorMode === "custom") return { hue, saturation: 1, brightness: 1 };
-	// Clocks can be slightly behind the server's, so it can seem to start in the future.
-	const turns = Math.max(time - colorSince, 0) / driftPeriod;
-	return { hue: (hue + turns * 360) % 360, saturation: 1, brightness: 1 };
+	if (settings.colorMode === "daylight") return daylightAt(localHour(time, utcOffset));
+	return { hue: settings.hue, saturation: 1, brightness: 1 };
 }
 
 // From 1 down to 0, just before all screens go to sleep.

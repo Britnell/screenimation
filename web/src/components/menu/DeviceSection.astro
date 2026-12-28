@@ -33,7 +33,7 @@
 </p>
 
 <style is:global>
-	#menu .switch {
+	#ui .switch {
 		display: flex;
 		align-items: center;
 		width: 100%;
@@ -81,20 +81,20 @@
 	.switch[aria-checked="true"] i::after {
 		transform: translateX(1.25rem);
 	}
-	#menu .switch:disabled {
+	#ui .switch:disabled {
 		cursor: default;
 	}
 	.switch:disabled i {
 		visibility: hidden;
 	}
 	/* Only useful with a keyboard, so probably with a mouse too. */
-	#menu #keys {
+	#ui #keys {
 		display: none;
 		margin-top: 1.25rem;
 		font-size: 0.8125rem;
 	}
 	@media (hover: hover) and (pointer: fine) {
-		#menu #keys {
+		#ui #keys {
 			display: block;
 		}
 	}

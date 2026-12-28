@@ -1,0 +1,170 @@
+---
+// The pop-up on the left (at the top of upright phones), to adjust what's showing now: its brightness, and the options
+// of the current pattern.
+import Icon from "../Icon.astro";
+
+interface Props {
+	templates: string[];
+}
+---
+
+<section id="options" aria-label="Adjust the pattern" data-templates={JSON.stringify(Astro.props.templates)}>
+	<label id="brightness-label" class="slider">
+		<span>Brightness</span>
+		<input id="brightness" type="range" min="0.1" max="1" step="0.01" />
+	</label>
+	<button id="wake" class="pill bright" hidden>
+		Wake up
+	</button>
+	<div id="drawing-tools">
+		<div id="drawings" role="group" aria-label="Drawing">
+			<button id="new-drawing" aria-label="New drawing">
+				<Icon name="plus" />
+				<span>New</span>
+			</button>
+		</div>
+		<button id="reset-drawing" class="pill" hidden>
+			Use original
+		</button>
+		<button id="delete-drawing" class="pill" hidden>
+			Delete
+		</button>
+	</div>
+	<label id="pixel-size-label" class="slider">
+		<span>Pixel size</span>
+		<input id="pixel-size" type="range" min="20" max="60" step="5" />
+	</label>
+	<label id="grid-size-label" class="slider">
+		<span>Spacing</span>
+		<input id="grid-size" type="range" min="100" max="400" step="10" />
+	</label>
+</section>
+
+<style is:global>
+	#options {
+		position: fixed;
+		z-index: 1;
+		box-sizing: border-box;
+		padding: 0.875rem;
+		overflow-x: hidden;
+		overflow-y: auto;
+		border-radius: 1.5rem;
+		background: var(--panel);
+		will-change: transform;
+		transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+	}
+	#options .slider span {
+		width: 4.75rem;
+	}
+	#drawing-tools,
+	#pixel-size-label,
+	#grid-size-label {
+		margin-top: 0.75rem;
+	}
+	#ui #wake {
+		width: 100%;
+		font-weight: 600;
+	}
+	#drawings {
+		display: flex;
+		margin: 0 -0.875rem;
+		padding: 0.25rem 0.875rem;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	#drawings::-webkit-scrollbar {
+		display: none;
+	}
+	#ui #drawings button {
+		flex-shrink: 0;
+		width: 3.75rem;
+		height: 3.75rem;
+		margin-right: 0.625rem;
+		overflow: hidden;
+		border-radius: 0.625rem;
+	}
+	#ui #drawings button[aria-pressed="true"] {
+		box-shadow:
+			0 0 0 2px var(--panel-solid),
+			0 0 0 4px var(--lightest);
+	}
+	#drawings canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		image-rendering: pixelated;
+	}
+	#ui #new-drawing {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background: var(--field);
+		font-size: 0.75rem;
+	}
+	#ui #drawing-tools .pill {
+		margin-top: 0.5rem;
+	}
+	/* The current one opens in the editor, so it has a pencil. */
+	#drawings button {
+		position: relative;
+	}
+	#drawings [aria-pressed="true"]::after {
+		content: "";
+		position: absolute;
+		right: 0.25rem;
+		bottom: 0.25rem;
+		width: 1.625rem;
+		height: 1.625rem;
+		border-radius: 50%;
+		background: var(--text)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17l.7-3L15 6.7l2.3 2.3L10 16.3z'/%3E%3C/svg%3E");
+	}
+
+	/* Above the sheet, in the part that it leaves free */
+	@media (orientation: portrait) {
+		#options {
+			top: 0.5rem;
+			right: 0.5rem;
+			left: 0.5rem;
+			max-width: 33rem;
+			max-height: calc(100% - max(60vh, 22rem) - 1rem);
+			margin: 0 auto;
+		}
+		.away #options {
+			transform: translateY(calc(-100% - 0.5rem));
+		}
+		#menu.tall ~ #options {
+			visibility: hidden;
+		}
+	}
+	@media (orientation: landscape) {
+		#options {
+			top: 1rem;
+			left: 1rem;
+			width: calc(100vw - 25rem);
+			max-width: 20rem;
+			max-height: calc(100% - 2rem);
+		}
+		.away #options {
+			transform: translateX(calc(-100% - 1rem));
+		}
+	}
+	@media (orientation: landscape) and (max-height: 30rem) {
+		#options {
+			top: 0.5rem;
+			left: 0.5rem;
+			width: calc(100vw - 28rem);
+			min-width: calc(38vw - 1rem);
+			max-height: calc(100% - 1rem);
+			padding: 0.75rem;
+			border-radius: 1.25rem;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		#options {
+			transition: none;
+		}
+	}
+</style>

@@ -1,24 +1,15 @@
-// The colour: your own, daylight or drift. The wheel shows the hue of this moment in all of them but daylight.
-import { accentAt, accentHue, toCss } from "../../color";
+// The colour: your own, from the wheel, or daylight.
+import { toCss } from "../../color";
 import { changeSettings, hue, onChange, serverTime, settings, utcOffset } from "../canvas";
 import { daylightAt, localHour } from "../colorModes";
-import type { ColorMode, Settings } from "../settings";
+import type { ColorMode } from "../settings";
 import { find, findAll } from "./dom";
-import { onTint } from "./tint";
 
 const section = find("#section-color");
 const wheel = find("#wheel");
 const thumb = find("#wheel-thumb");
-const accentDot = find("#wheel-accent");
 const dayMarker = find("#day-now");
 const modeButtons = findAll<HTMLButtonElement>("#color-modes button");
-const accentButtons = findAll<HTMLButtonElement>("#accents button");
-
-const hints: Record<ColorMode, string> = {
-	custom: "",
-	daylight: "",
-	drift: "Slowly through all colours, once around in 25 minutes.",
-};
 
 // The names of the light during the day, each until the given hour.
 const names: [number, string][] = [
@@ -44,19 +35,9 @@ find("#day").style.background = `linear-gradient(to right, ${steps(96, (at) => {
 
 function showSettings() {
 	section.classList.toggle("by-daylight", settings.colorMode === "daylight");
-	for (const button of modeButtons) check(button, button.dataset.mode === settings.colorMode);
-	for (const button of accentButtons) check(button, Number(button.dataset.accent) === settings.accent);
-	const hint = find("#color-hint");
-	hint.textContent = hints[settings.colorMode];
-	hint.hidden = !hint.textContent;
+	for (const button of modeButtons)
+		button.setAttribute("aria-checked", String(button.dataset.mode === settings.colorMode));
 }
-
-function check(button: HTMLButtonElement, on: boolean) {
-	button.setAttribute("aria-checked", String(on));
-}
-
-const place = (element: HTMLElement, degrees: number, radius: number) =>
-	(element.style.transform = `rotate(${degrees}deg) translateY(${-radius}px)`);
 
 // Follows what changes by itself. Call this with every frame while the section is open.
 let shown = "";
@@ -64,7 +45,7 @@ export function tickColor() {
 	const time = serverTime();
 	const hour = localHour(time, utcOffset);
 	const minutes = Math.floor(hour * 60);
-	const key = [hue, settings.accent, settings.colorMode, minutes, wheel.clientWidth].join();
+	const key = [hue, settings.colorMode, minutes, wheel.clientWidth].join();
 	if (key === shown) return;
 	shown = key;
 	if (settings.colorMode === "daylight") {
@@ -74,19 +55,11 @@ export function tickColor() {
 		return;
 	}
 	const radius = wheel.clientWidth / 2 - 22; // the middle of the ring
-	place(thumb, hue, radius);
-	// The accent is on the wheel too, on the side that suits the hue.
-	accentDot.hidden = settings.accent === 0;
-	place(accentDot, accentHue(hue, settings.accent), radius);
+	thumb.style.transform = `rotate(${hue}deg) translateY(${-radius}px)`;
 	wheel.setAttribute("aria-valuenow", String(Math.round(hue)));
 }
 
-function chooseHue(value: number) {
-	const changes: Partial<Settings> = { hue: ((Math.round(value) % 360) + 360) % 360 };
-	// Drift starts again from here. The server sets this too, but until it answers the wheel would jump.
-	if (settings.colorMode === "drift") changes.colorSince = serverTime();
-	changeSettings(changes);
-}
+const chooseHue = (value: number) => changeSettings({ hue: ((Math.round(value) % 360) + 360) % 360 });
 
 // The angle from the top of the wheel, clockwise.
 let turning: number | null = null; // the pointer
@@ -114,24 +87,9 @@ wheel.addEventListener("keydown", (event) => {
 });
 
 for (const button of modeButtons) {
-	button.addEventListener("click", () => {
-		const colorMode = button.dataset.mode as ColorMode;
-		if (colorMode === settings.colorMode) return;
-		const changes: Partial<Settings> = { colorMode, colorSince: serverTime() };
-		// From drift to your own keeps the colour that just came by.
-		if (settings.colorMode === "drift" && colorMode === "custom") changes.hue = Math.round(hue) % 360;
-		changeSettings(changes);
-	});
-}
-for (const button of accentButtons) {
-	button.addEventListener("click", () => changeSettings({ accent: Number(button.dataset.accent) }));
+	button.addEventListener("click", () => changeSettings({ colorMode: button.dataset.mode as ColorMode }));
 }
 
-onTint(() => {
-	for (const button of accentButtons) {
-		button.style.setProperty("--second", accentAt(hue, Number(button.dataset.accent)));
-	}
-});
 onChange((change) => {
 	if (change === "settings") showSettings();
 });

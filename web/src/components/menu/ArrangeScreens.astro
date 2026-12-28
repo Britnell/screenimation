@@ -1,0 +1,131 @@
+---
+// Where the screens are in the room. Covers the whole screen, as there has to be space for five of them.
+---
+
+<section id="arrange" role="dialog" aria-label="Rearrange screens" tabindex="-1" hidden>
+	<header>
+		<h2>Rearrange screens</h2>
+		<button id="arrange-done" class="pill bright">
+			Done
+		</button>
+	</header>
+	<div id="layout">
+		<div id="center" data-id="center" title="Centre of the picture">
+			<svg viewBox="-24 -24 48 48">
+				<path d="M-20 0H-8M8 0H20M0 -20V-8M0 8V20"></path>
+				<circle r="4"></circle>
+			</svg>
+		</div>
+		<button id="reset-center" class="pill" hidden>
+			Reset centre
+		</button>
+	</div>
+	<p class="soft">
+		Drag the screens to where they are in the room. Each one shows its number now. The bright one is this screen,
+		and the cross is the centre of the picture.
+	</p>
+</section>
+
+<style is:global>
+	#arrange {
+		position: fixed;
+		z-index: 2;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		padding: 1rem;
+		background: var(--panel-solid);
+	}
+	#arrange header {
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 0.75rem;
+	}
+	#arrange h2 {
+		font-size: 1.375rem;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+	}
+	#ui #arrange p {
+		flex-shrink: 0;
+		margin-top: 0.75rem;
+	}
+	#layout {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		border-radius: 1rem;
+		background: var(--field);
+	}
+	#layout .screen {
+		position: absolute;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		overflow: hidden;
+		border-radius: 0.5rem;
+		background: var(--darkest);
+		box-shadow: inset 0 0 0 2px var(--darker);
+		font-size: 2rem;
+		font-weight: 600;
+		line-height: 1.1;
+		cursor: move;
+		cursor: grab;
+		touch-action: none;
+	}
+	#layout .own {
+		background: var(--lightest);
+		box-shadow: none;
+		color: var(--ink);
+	}
+	/* The part you can grab is larger than the cross. */
+	#center {
+		position: absolute;
+		z-index: 1;
+		width: 2.75rem;
+		height: 2.75rem;
+		margin: -1.375rem;
+		border-radius: 50%;
+		cursor: move;
+		cursor: grab;
+		touch-action: none;
+	}
+	#center svg {
+		position: relative;
+		display: block;
+		width: 100%;
+		height: 100%;
+		fill: var(--text);
+		stroke: var(--text);
+		stroke-width: 3;
+		stroke-linecap: round;
+		pointer-events: none;
+	}
+	#center::before {
+		content: "";
+		position: absolute;
+		top: 0.375rem;
+		right: 0.375rem;
+		bottom: 0.375rem;
+		left: 0.375rem;
+		border-radius: 50%;
+		background: var(--panel-solid);
+	}
+	/* Over the map, so nothing moves when it appears. */
+	#ui #reset-center {
+		position: absolute;
+		z-index: 2;
+		right: 0.5rem;
+		bottom: 0.5rem;
+		background: var(--panel-solid);
+	}
+</style>

@@ -1,8 +1,12 @@
-// The layout: every screen as a small rectangle that can be dragged to its place in the room, and the centre point.
+// The view to rearrange the screens: each one is a rectangle that can be dragged to its place in the room, and there's
+// the centre point. It covers everything else while it's open.
 // The server keeps the positions and sends them to every screen on each change.
-import { layout, move, onChange, ownId, resetCenter } from "../canvas";
+import { layout, move, onChange, ownId, resetCenter, showNumbers } from "../canvas";
 import { find } from "./dom";
 
+const maxScale = 0.4; // one or two screens would fill the map, without room to drag
+
+const view = find("#arrange");
 const map = find("#layout");
 const centerMark = find("#center");
 const resetButton = find("#reset-center");
@@ -14,7 +18,16 @@ const boxes = new Map<string, HTMLElement>();
 // What can be dragged: a screen or the centre point.
 const findItem = (id?: string) => (id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id));
 
-export function drawLayout() {
+export const isArranging = () => !view.hidden;
+
+// Every screen shows its number in the meantime.
+export function setArranging(on: boolean) {
+	view.hidden = !on;
+	showNumbers(on);
+	drawLayout();
+}
+
+function drawLayout() {
 	const { clientWidth, clientHeight } = map;
 	if (!clientWidth) return; // not in view
 	const { screens, bounds, center } = layout;
@@ -25,7 +38,7 @@ export function drawLayout() {
 		const right = Math.max(bounds.x + bounds.width, center.x);
 		const bottom = Math.max(bounds.y + bounds.height, center.y);
 		const fit = Math.min(clientWidth / (right - left), clientHeight / (bottom - top));
-		zoom = { scale: fit * 0.75, x: (left + right) / 2, y: (top + bottom) / 2 };
+		zoom = { scale: Math.min(fit * 0.85, maxScale), x: (left + right) / 2, y: (top + bottom) / 2 };
 	}
 	const position = (element: HTMLElement, x: number, y: number) => {
 		element.style.left = `${clientWidth / 2 + (x - zoom.x) * zoom.scale}px`;
@@ -86,6 +99,9 @@ document.addEventListener("lostpointercapture", (event) => {
 	drawLayout();
 });
 resetButton.addEventListener("click", resetCenter);
+find("#arrange-open").addEventListener("click", () => setArranging(true));
+find("#arrange-done").addEventListener("click", () => setArranging(false));
+window.addEventListener("resize", drawLayout);
 
 onChange((change) => {
 	if (change !== "layout") return;
