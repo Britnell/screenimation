@@ -4,7 +4,9 @@
 // level, with arms in sync, and random tilts.
 // Even slower and less often, the grid itself skews: rows and columns turn diagonal, around the arm in the middle.
 // All arms also grow thicker and thinner together, too slowly to see it happen.
-// Now and then they flip: the tip stays where it is and becomes the base, and the old base comes loose.
+// Their corners slowly get rounder and sharper too, and their ends flatter and more pointed.
+// Now and then they flip: another point stays where it is and becomes the base, and the old base comes loose.
+// Mostly that's the tip, but sometimes a joint in between. Then two shorter arms turn around the same base.
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
 import { palette, random } from "../../color";
@@ -24,6 +26,7 @@ import {
 	type Offset,
 	type Skew,
 } from "../drift";
+import { createSurface } from "../surface";
 
 // How late the last arms are (ms). Positive is towards the right or bottom edge, negative towards the left or
 // top, and 0 is level. Arms at the opposite edge are on time. Arms only ever run late, as moves aren't known
@@ -32,13 +35,18 @@ type Tilt = { x: number; y: number };
 type Arms = {
 	pattern: "arms";
 	base: Offset; // of the middle arm. Changes with every flip
-	// For each joint, starting at the base: its moves in order, from what the latest arm still has to do up to
-	// what comes next. The same for every arm. Angles are in degrees clockwise, relative to the segment before it:
-	// 0 is straight on and 180 is folded back. For the base, 0 is up. They can go past 360, for turning further round.
+	anchor: number; // which point of the arm is the base, from 0 at one end up to segmentCount at the other
+	// For each segment, how it turns: its moves in order, from what the latest arm still has to do up to what comes
+	// next. The same for every arm. First the segments before the anchor, then those after it, both starting at the
+	// base. Angles are in degrees clockwise, relative to the segment before it: 0 is straight on and 180 is folded
+	// back. For a segment at the base, 0 is up. They can go past 360, for turning further round.
 	moves: Move[][];
 	tilt: Drift;
 	skew: Drift;
 	thickness: Move; // of every arm, as a fraction of the grid size
+	// The shape of every arm, from 0 to 1. Values outside of that count as the nearest, so it stays there for a while.
+	roundness: Move; // of the corners, at both the ends and the joints
+	flatness: Move; // of the ends, from pointed to flat. Only shows when they aren't fully round
 	flipping: boolean; // waiting for every joint to come to rest, to flip then
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
@@ -47,7 +55,7 @@ type Arms = {
 const segmentCount = 3; // add one to get another joint
 const segmentLength = 0.5; // the same for all, so an arm still looks the same after flipping
 const thickness = { min: 0.11, max: 0.28 }; // drifts between these
-const reach = segmentCount * segmentLength + thickness.max / 2; // of a straight arm
+const reach = segmentCount * segmentLength + thickness.max * Math.SQRT1_2; // of a straight arm, up to the corner of a square end
 
 // Random for every move (ms). The shortest pause also gives every screen time to receive the move.
 const pause = { min: 500, max: 4000 };
@@ -58,6 +66,7 @@ const duration = { min: 2000, max: 9000 };
 const maxSpeed = 180; // of a joint, halfway through its move (degrees per second). Large turns take longer if needed
 const tossInterval = { min: 4000, max: 10_000 }; // between coin tosses for flipping
 const flipChance = 0.5; // at every toss
+const middleChance = 0.25; // how often a flip picks a joint in between as the base, instead of an end
 // Where joints can stop: every multiple of 45, 60 and 90 degrees.
 const stops = Array.from({ length: 360 }, (_, angle) => angle).filter((angle) => angle % 45 === 0 || angle % 60 === 0);
 const foldWeight = 2; // how many times as likely a joint folds its segment back onto the one before it
@@ -83,30 +92,59 @@ const skewing: DriftOptions = {
 	pause: { min: 6000, max: 8000 },
 };
 
+// A value that keeps changing to any other that's different enough.
+type Variation = {
+	min: number;
+	max: number;
+	minChange: number;
+	duration: { min: number; max: number }; // ms
+	pause: { min: number; max: number }; // ms
+};
+
 // How the thickness changes. The shortest pause also gives every screen time to receive the next change.
-const thickening = {
+const thickening: Variation = {
+	...thickness,
 	minChange: 0.06, // enough to notice afterwards
 	duration: { min: 25_000, max: 40_000 },
 	pause: { min: 1000, max: 4000 },
 };
 
-const armGroup = new paper.Group();
+// How the roundness and flatness change, each in its own time.
+const shaping: Variation = {
+	min: -0.3, // below 0 and above 1, so it often gets fully square, round or pointed
+	max: 1.3,
+	minChange: 0.5,
+	duration: { min: 15_000, max: 30_000 },
+	pause: { min: 1000, max: 6000 },
+};
+
+const surface = createSurface();
 
 // The same direction, from 0 up to 360.
 const normalize = (angle: number) => ((angle % 360) + 360) % 360;
 
 const inFamily = (angle: number, family: number) => angle % family === 0 && angle % 180 !== 0;
 
+// The angle that folds a segment onto the one before it, or at the base onto the other arm, if there is one.
+function foldOf(joint: number, targets: number[], anchor: number) {
+	if (joint !== 0 && joint !== anchor) return 180;
+	const isMiddle = anchor > 0 && anchor < targets.length;
+	return isMiddle ? normalize(targets[joint === 0 ? anchor : 0]) : null;
+}
+
 // At least the smallest turn away, whichever way round. Targets are where all joints are heading, or resting.
-function randomStop(joint: number, targets: number[], minTurn: number) {
-	const options = stops.filter((angle) => {
+function randomStop(joint: number, targets: number[], anchor: number, minTurn: number) {
+	const fold = foldOf(joint, targets, anchor);
+	// After a flip, the other arm can point in a direction that isn't one of the stops.
+	const all = fold === null || stops.includes(fold) ? stops : [...stops, fold];
+	const options = all.filter((angle) => {
 		const clockwise = normalize(angle - targets[joint]);
 		return Math.min(clockwise, 360 - clockwise) >= minTurn;
 	});
 	const others = targets.filter((_, i) => i !== joint);
 	const matching = families.filter((family) => others.some((angle) => inFamily(angle, family)));
 	const weights = options.map((angle) => {
-		if (angle === 180 && joint > 0) return foldWeight; // the base has no segment before it to fold onto
+		if (angle === fold) return foldWeight;
 		return matching.some((family) => inFamily(angle, family)) ? matchWeight : 1;
 	});
 	let pick = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
@@ -122,9 +160,15 @@ function turnTowards(from: number, target: number) {
 }
 
 // By default any turn to a different direction, after a normal pause.
-function nextMove(joint: number, targets: number[], now: number, options = { pause, minTurn: 1 }): Move {
+function nextMove(
+	joint: number,
+	targets: number[],
+	anchor: number,
+	now: number,
+	options = { pause, minTurn: 1 },
+): Move {
 	const from = targets[joint];
-	const to = turnTowards(from, randomStop(joint, targets, options.minTurn));
+	const to = turnTowards(from, randomStop(joint, targets, anchor, options.minTurn));
 	// Easing makes the middle of a move pi / 2 times as fast as its average.
 	const shortest = ((Math.abs(to - from) * Math.PI) / 2 / maxSpeed) * 1000;
 	return {
@@ -137,29 +181,31 @@ function nextMove(joint: number, targets: number[], now: number, options = { pau
 
 // Sets off every joint from rest: a random one wakes up, and the others follow in their own time. Each takes into
 // account where the ones before it are going.
-function firstMoves(angles: number[], now: number) {
+function firstMoves(angles: number[], anchor: number, now: number) {
 	const targets = [...angles];
 	const firstJoint = Math.floor(Math.random() * angles.length);
 	return angles.map((_, joint) => {
-		const move = nextMove(joint, targets, now, joint === firstJoint ? wakeUp : undefined);
+		const move = nextMove(joint, targets, anchor, now, joint === firstJoint ? wakeUp : undefined);
 		targets[joint] = move.to;
 		return [move];
 	});
 }
 
-// To any other thickness that's different enough.
-function nextThickness(from: number, now: number): Move {
-	const { minChange, duration, pause } = thickening;
-	const thinner = Math.max(from - minChange - thickness.min, 0); // how much room there is on either side
-	const thicker = Math.max(thickness.max - from - minChange, 0);
-	const pick = random(0, thinner + thicker);
+// To any other value that's different enough.
+function nextVariation(from: number, now: number, { min, max, minChange, duration, pause }: Variation): Move {
+	const below = Math.max(from - minChange - min, 0); // how much room there is on either side
+	const above = Math.max(max - from - minChange, 0);
+	const pick = random(0, below + above);
 	return {
 		from,
-		to: pick < thinner ? thickness.min + pick : from + minChange + pick - thinner,
+		to: pick < below ? min + pick : from + minChange + pick - below,
 		start: now + random(pause.min, pause.max),
 		duration: random(duration.min, duration.max),
 	};
 }
+
+const firstVariation = (now: number, options: Variation) =>
+	nextVariation(random(options.min, options.max), now, options);
 
 // How late an arm is (ms).
 function lagAt({ x, y }: paper.Point, tilt: Tilt, view: Box) {
@@ -181,25 +227,65 @@ const angleAt = (moves: Move[], time: number) =>
 
 // Adds the next move as soon as the last one is done, and drops those that even the latest arm is done with.
 // If that leaves every joint at rest, it wakes up again, so the arm never rests for long.
-function continueMoves(allMoves: Move[][], joint: number, now: number) {
+function continueMoves({ moves: allMoves, anchor }: Arms, joint: number, now: number) {
 	const moves = allMoves[joint];
 	const last = moves.at(-1)!;
 	if (endOf(last) > now) return moves;
 	const targets = allMoves.map((queue) => queue.at(-1)!.to);
 	const allAtRest = allMoves.flat().every((move) => move.start > now || endOf(move) <= now);
-	const all = [...moves, nextMove(joint, targets, now, allAtRest ? wakeUp : undefined)];
+	const all = [...moves, nextMove(joint, targets, anchor, now, allAtRest ? wakeUp : undefined)];
 	return all.filter((_, i) => i === all.length - 1 || all[i + 1].start > now - 2 * tilting.size.max);
 }
 
-// Where the segments start and end: the base, every joint and the tip.
-function pointsOf(base: paper.Point, angles: number[], spacing: number) {
-	const points = [base];
-	let direction = -90; // up, as Paper.js measures angles from the right
-	angles.forEach((angle, i) => {
-		direction += angle;
-		points.push(points[i].add(new paper.Point({ length: segmentLength * spacing, angle: direction })));
-	});
-	return points;
+// The direction of every segment, away from the base. 0 is up.
+function directionsOf(angles: number[], anchor: number) {
+	let direction = 0;
+	return angles.map((angle, i) => (direction = i === 0 || i === anchor ? angle : direction + angle));
+}
+
+// Where the segments start and end, from one end of the arm to the other. The base is the one at the anchor.
+function pointsOf(base: paper.Point, angles: number[], anchor: number, spacing: number) {
+	const directions = directionsOf(angles, anchor);
+	const pointsAlong = (directions: number[]) => {
+		let point = base;
+		return directions.map((direction) => {
+			// Paper.js measures angles from the right.
+			point = point.add(new paper.Point({ length: segmentLength * spacing, angle: direction - 90 }));
+			return point;
+		});
+	};
+	return [...pointsAlong(directions.slice(0, anchor)).reverse(), base, ...pointsAlong(directions.slice(anchor))];
+}
+
+// Any other point of the arm to become the base: mostly an end, sometimes a joint in between.
+function nextAnchor(anchor: number) {
+	const isEnd = (point: number) => point === 0 || point === segmentCount;
+	const pickEnd = Math.random() >= middleChance;
+	const options = Array.from({ length: segmentCount + 1 }, (_, point) => point).filter(
+		(point) => point !== anchor && isEnd(point) === pickEnd,
+	);
+	return options[Math.floor(Math.random() * options.length)];
+}
+
+// The angles that describe the same arm from another anchor.
+function reanchor(angles: number[], from: number, to: number) {
+	const directions = directionsOf(angles, from);
+	// From one end of the arm to the other, so those before the anchor point the other way.
+	const along = [
+		...directions
+			.slice(0, from)
+			.reverse()
+			.map((direction) => direction + 180),
+		...directions.slice(from),
+	];
+	const outward = [
+		...along
+			.slice(0, to)
+			.reverse()
+			.map((direction) => direction + 180),
+		...along.slice(to),
+	];
+	return outward.map((direction, i) => normalize(i === 0 || i === to ? direction : direction - outward[i - 1]));
 }
 
 // Lets every joint finish its move, but cancels moves that haven't started. Those about to start
@@ -209,28 +295,17 @@ function prepareFlip(scene: Arms, now: number): Arms {
 	return { ...scene, flipping: true, moves };
 }
 
-// Describes the same arm from its other end. Only once every joint of every arm is at rest, so nothing jumps.
-function flip({ base, moves, tilt, skew, thickness }: Arms, now: number): Arms {
-	const angles = moves.map((queue) => queue.at(-1)!.to);
-	const tip = pointsOf(new paper.Point(base.x, base.y), angles, 1).at(-1)!;
-	// The last segment is now the first, and points the other way. The other joints bend the other way.
-	const baseAngle = angles.reduce((sum, angle) => sum + angle, 180);
-	const flipped = [
-		baseAngle,
-		...angles
-			.slice(1)
-			.reverse()
-			.map((angle) => -angle),
-	];
-	// The arm that is now nearest to the middle becomes the middle one, which the grid skews around.
-	const middle = placeOf(Math.round(-tip.x), Math.round(-tip.y), { x: tip.x, y: tip.y }, driftAt(skew, now));
+// Describes the same arm from another point. Only once every joint of every arm is at rest, so nothing jumps.
+function flip(scene: Arms, now: number): Arms {
+	const angles = scene.moves.map((queue) => queue.at(-1)!.to);
+	const anchor = nextAnchor(scene.anchor);
+	const { x, y } = pointsOf(new paper.Point(scene.base.x, scene.base.y), angles, scene.anchor, 1)[anchor];
 	return {
-		pattern: "arms",
-		base: middle,
-		moves: firstMoves(flipped, now),
-		tilt,
-		skew,
-		thickness,
+		...scene,
+		// The arm that is now nearest to the middle becomes the middle one, which the grid skews around.
+		base: placeOf(Math.round(-x), Math.round(-y), { x, y }, driftAt(scene.skew, now)),
+		anchor,
+		moves: firstMoves(reanchor(angles, scene.anchor, anchor), anchor, now),
 		flipping: false,
 		nextToss: nextToss(now),
 	};
@@ -242,18 +317,94 @@ const basesOf = ({ x, y, width, height }: Box, spacing: number, offset: Offset, 
 		(place) => new paper.Point(x + width / 2 + place.x * spacing, y + height / 2 + place.y * spacing),
 	);
 
-const armOf = (base: paper.Point, angles: number[], spacing: number, width: number, color: paper.Color) =>
-	new paper.Path({
-		segments: pointsOf(base, angles, spacing),
-		strokeColor: color,
-		strokeWidth: width,
-		strokeCap: "round",
-		strokeJoin: "round",
+type Shape = { roundness: number; flatness: number }; // from 0 to 1
+
+const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
+
+// Adds the outside of a joint, or an end, which is like a joint that's folded back. It's drawn through 3 points: a tip
+// in the middle and a shoulder on either side. Less flatness pulls the shoulders back. Roundness moves all of them
+// towards a circle, and curves the lines between them.
+// The direction is where it sticks out, and the spread is how far it goes to either side of that (radians): a quarter
+// turn for an end, less for a joint. The radius is half the width of the arm.
+function addCorner(
+	context: CanvasRenderingContext2D,
+	center: paper.Point,
+	direction: number,
+	spread: number,
+	radius: number,
+	roundness: number,
+	flatness: number,
+) {
+	const cos = Math.cos(spread);
+	const sin = Math.sin(spread);
+	// Where the edges of the segments would meet, cut off before that gets too long. A right angle just fits.
+	const cutoff = 1 + (Math.SQRT2 - 1) * Math.sin(2 * spread);
+	const tip = Math.min(1 / cos, cutoff);
+	const edge = Math.min(sin / cos, (cutoff - cos) / sin) * flatness; // how far the edges continue
+	// How far the handles of a curve are from its ends, to draw this part of a circle.
+	const handle = (4 / 3) * Math.tan(spread / 8) * roundness;
+
+	// Along the direction and across it, with a radius of 1.
+	const shoulder = {
+		x: mix(cos + edge * sin, Math.cos(spread / 2), roundness),
+		y: mix(sin - edge * cos, Math.sin(spread / 2), roundness),
+	};
+	const bend = { x: Math.sin(spread / 2) * handle, y: Math.cos(spread / 2) * handle };
+	const top = mix(tip, 1, roundness);
+
+	const right = { x: Math.cos(direction) * radius, y: Math.sin(direction) * radius };
+	const at = (x: number, y: number): [number, number] => [
+		center.x + x * right.x - y * right.y,
+		center.y + x * right.y + y * right.x,
+	];
+	const curve = (...[x1, y1, x2, y2, x, y]: [number, number, number, number, number, number]) =>
+		context.bezierCurveTo(...at(x1, y1), ...at(x2, y2), ...at(x, y));
+
+	context.moveTo(...at(cos - 1, -sin)); // starts inside the arm, to leave no gap
+	context.lineTo(...at(cos, -sin));
+	curve(cos + sin * handle, -sin + cos * handle, shoulder.x - bend.x, -shoulder.y - bend.y, shoulder.x, -shoulder.y);
+	curve(shoulder.x + bend.x, -shoulder.y + bend.y, top, -handle, top, 0);
+	curve(top, handle, shoulder.x + bend.x, shoulder.y - bend.y, shoulder.x, shoulder.y);
+	curve(shoulder.x - bend.x, shoulder.y + bend.y, cos + sin * handle, sin - cos * handle, cos, sin);
+	context.lineTo(...at(cos - 1, sin));
+	context.closePath();
+}
+
+// Fills one arm, from its points. Every part goes round the same way, so they join up where they overlap.
+function drawArm(context: CanvasRenderingContext2D, points: paper.Point[], width: number, shape: Shape) {
+	const { roundness, flatness } = shape;
+	const radius = width / 2;
+	const directions = points.slice(1).map((point, i) => Math.atan2(point.y - points[i].y, point.x - points[i].x));
+	context.beginPath();
+	directions.forEach((direction, i) => {
+		const from = points[i];
+		const to = points[i + 1];
+		const x = -Math.sin(direction) * radius;
+		const y = Math.cos(direction) * radius;
+		context.moveTo(from.x - x, from.y - y);
+		context.lineTo(to.x - x, to.y - y);
+		context.lineTo(to.x + x, to.y + y);
+		context.lineTo(from.x + x, from.y + y);
+		context.closePath();
+
+		if (i === 0) return;
+		const difference = direction - directions[i - 1];
+		const turn = Math.atan2(Math.sin(difference), Math.cos(difference)); // the short way round
+		const spread = Math.abs(turn) / 2;
+		if (spread < 0.001) return; // straight on
+		const outside = directions[i - 1] + turn / 2 - (Math.sign(turn) * Math.PI) / 2;
+		addCorner(context, from, outside, spread, radius, roundness, 1);
 	});
+	const addEnd = (point: paper.Point, direction: number) =>
+		addCorner(context, point, direction, Math.PI / 2, radius, roundness, flatness);
+	addEnd(points[0], directions[0] + Math.PI);
+	addEnd(points.at(-1)!, directions.at(-1)!);
+	context.fill();
+}
 
 export const arms: Pattern<Arms> = {
 	name: "arms",
-	items: armGroup,
+	items: surface.items,
 
 	next(current, now) {
 		if (!current) {
@@ -262,10 +413,13 @@ export const arms: Pattern<Arms> = {
 			return {
 				pattern: "arms",
 				base: { x: 0, y: 0 },
-				moves: firstMoves(folded, now),
+				anchor: 0,
+				moves: firstMoves(folded, 0, now),
 				tilt: firstDrift(now, tilting),
 				skew: firstDrift(now, skewing),
-				thickness: nextThickness(random(thickness.min, thickness.max), now),
+				thickness: firstVariation(now, thickening),
+				roundness: firstVariation(now, shaping),
+				flatness: firstVariation(now, shaping),
 				flipping: false,
 				nextToss: nextToss(now),
 			};
@@ -274,7 +428,10 @@ export const arms: Pattern<Arms> = {
 		const skew = continueDrift(current.skew, now, skewing);
 		if (tilt !== current.tilt || skew !== current.skew) return { ...current, tilt, skew };
 		if (now >= endOf(current.thickness)) {
-			return { ...current, thickness: nextThickness(current.thickness.to, now) };
+			return { ...current, thickness: nextVariation(current.thickness.to, now, thickening) };
+		}
+		for (const key of ["roundness", "flatness"] as const) {
+			if (now >= endOf(current[key])) return { ...current, [key]: nextVariation(current[key].to, now, shaping) };
 		}
 		if (current.flipping) {
 			const { x, y } = driftAt(current.tilt, now);
@@ -286,30 +443,27 @@ export const arms: Pattern<Arms> = {
 			return Math.random() < flipChance ? prepareFlip(current, now) : { ...current, nextToss: nextToss(now) };
 		}
 		// Each joint continues in its own time. The others carry on.
-		const moves = current.moves.map((_, joint) => continueMoves(current.moves, joint, now));
+		const moves = current.moves.map((_, joint) => continueMoves(current, joint, now));
 		return moves.some((queue, joint) => queue !== current.moves[joint]) ? { ...current, moves } : null;
 	},
 
 	draw(scene, now, view) {
-		const { base: offset, moves } = scene;
+		const { base: offset, anchor, moves } = scene;
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.darkest);
 
-		const color = new paper.Color(colors.base);
+		const context = surface.begin(view);
+		context.fillStyle = colors.base;
 		const width = valueAt(scene.thickness, now) * gridSize;
+		const shape = {
+			roundness: clamp(valueAt(scene.roundness, now)),
+			flatness: clamp(valueAt(scene.flatness, now)),
+		};
 		const tilt = driftAt(scene.tilt, now);
-		armGroup.removeChildren();
-		armGroup.addChildren(
-			basesOf(view, gridSize, offset, driftAt(scene.skew, now)).map((base) => {
-				const time = now - lagAt(base, tilt, view);
-				return armOf(
-					base,
-					moves.map((queue) => angleAt(queue, time)),
-					gridSize,
-					width,
-					color,
-				);
-			}),
-		);
+		for (const base of basesOf(view, gridSize, offset, driftAt(scene.skew, now))) {
+			const time = now - lagAt(base, tilt, view);
+			const angles = moves.map((queue) => angleAt(queue, time));
+			drawArm(context, pointsOf(base, angles, anchor, gridSize), width, shape);
+		}
 	},
 };
