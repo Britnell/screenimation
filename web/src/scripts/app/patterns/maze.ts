@@ -1,5 +1,7 @@
 // A symmetric labyrinth that grows from in or near the middle, with two arms at a time, until enough
 // of the smallest screen is filled. It starts with a few lines that are already there.
+// Some branches are a bit darker or lighter, and some arms end in a leaf in the accent colour.
+// Nothing ever joins a leaf, or the tile it hangs on.
 // Then it starts again with other random settings, so every run has its own shape.
 // Every screen shows the same maze around its own middle, instead of a part of the big picture. Larger ones show more.
 import paper from "paper";
@@ -10,13 +12,16 @@ import { background, hue, layout, mazeSize, type Box, type Pattern } from "../ca
 type Place = { x: number; y: number };
 type Tile = Place & {
 	parent: number; // index of the tile it grew out of. The first tile is its own parent
+	leaf?: boolean; // if the path ends here for good, in the accent colour
 };
+type Shade = "darker" | "base" | "lighter";
 // Tiles that each grow out of the one before, corners included. They're all chosen at once, so they can grow in one
 // movement without stopping in between.
 type Stretch = {
 	first: number; // index of its first tile
 	length: number; // in tiles
 	start: number; // when it starts to grow, in server time (ms)
+	shade: Shade;
 };
 // Random for every run, and the same during all of it.
 type Settings = {
@@ -28,6 +33,9 @@ type Settings = {
 	branchLength: number; // how long a stretch is on average, in tiles. Each one gets its own length around this
 	tipChance: number; // how often an older tip grows on after a stretch. Otherwise a new branch starts anywhere
 	canTouch: boolean; // if a tip can run into another part of the path, which closes a loop
+	darkerChance: number; // how often a new branch is darker than the rest
+	lighterChance: number; // and how often lighter
+	leafChance: number; // how often a stretch ends in a leaf
 	fillLimit: number; // how much of the smallest screen is filled when the run ends, from 0 to 1
 };
 type Maze = {
@@ -57,6 +65,8 @@ const spikyLengthRange = { min: 1, max: 2 };
 const lengthVariation = { min: 0.5, max: 1.5 }; // of each stretch, times the average of the run
 const tipRange = { min: 0.2, max: 0.8 };
 const touchChance = 0.5;
+const shadeRange = { min: 0.025, max: 0.125 }; // for darker and lighter separately, so a run can have more of one
+const leafRange = { min: 0.05, max: 0.25 };
 // Because of the gaps, a screen with no room left is only about 45% to 70% filled. The run ends then at the latest.
 const fillRange = { min: 0.25, max: 0.5 };
 const centerChance = 0.5; // how often a run starts in the middle. Otherwise somewhere near it
@@ -97,6 +107,7 @@ const symmetryNames = Object.keys(symmetries) as Settings["symmetry"][];
 
 const mazeGroup = new paper.Group();
 
+const randomIn = ({ min, max }: { min: number; max: number }) => random(min, max);
 const pickRandom = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 const keyOf = ({ x, y }: Place) => `${x},${y}`;
 const add = (a: Place, b: Place): Place => ({ x: a.x + b.x, y: a.y + b.y });
@@ -145,24 +156,27 @@ function startPlaces(symmetry: Settings["symmetry"], tileSize: number) {
 
 function newRun(now: number): Maze {
 	const symmetry = pickRandom(symmetryNames);
-	const sizeVariation = random(sizeVariationRange.min, sizeVariationRange.max);
+	const sizeVariation = randomIn(sizeVariationRange);
 	const tileSize = mazeSize * sizeVariation;
 	const lengthRange = Math.random() < spikyChance ? spikyLengthRange : branchLengthRange;
 	const settings: Settings = {
 		sizeVariation,
 		tileDuration: durationAt(tileSize),
 		symmetry,
-		straightChance: random(straightRange.min, straightRange.max),
-		leftChance: random(leftRange.min, leftRange.max),
-		branchLength: random(lengthRange.min, lengthRange.max),
-		tipChance: random(tipRange.min, tipRange.max),
+		straightChance: randomIn(straightRange),
+		leftChance: randomIn(leftRange),
+		branchLength: randomIn(lengthRange),
+		tipChance: randomIn(tipRange),
 		canTouch: Math.random() < touchChance,
-		fillLimit: random(fillRange.min, fillRange.max),
+		darkerChance: randomIn(shadeRange),
+		lighterChance: randomIn(shadeRange),
+		leafChance: randomIn(leafRange),
+		fillLimit: randomIn(fillRange),
 	};
 	const tiles = startPlaces(symmetry, tileSize).map((place) => ({ ...place, parent: 0 }));
 	const { length } = tiles;
 	const start = now - growDuration(length, settings); // so they appear fully grown
-	let maze: Maze = { pattern: "maze", settings, tiles, stretches: [{ first: 0, length, start }] };
+	let maze: Maze = { pattern: "maze", settings, tiles, stretches: [{ first: 0, length, start, shade: "base" }] };
 	const lines = Math.random() < 0.5 ? startLines.min : startLines.max;
 	for (let i = 0; i < lines || maze.tiles.length < minStartTiles; i++) {
 		const next = addStretch(maze, now + lead, settings.fillLimit * maxStartFill);
@@ -198,6 +212,10 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 	const copiesOf = symmetries[symmetry];
 	const filled = new Set(tiles.flatMap(copiesOf).map(keyOf));
 	const isFilled = (place: Place) => filled.has(keyOf(place));
+	// Leaves and the tiles they hang on, which nothing may join.
+	const closedTiles = tiles.filter(({ leaf }) => leaf).flatMap((tile) => [tile, tiles[tile.parent]]);
+	const closed = new Set(closedTiles.flatMap(copiesOf).map(keyOf));
+	const isClosed = (place: Place) => closed.has(keyOf(place));
 
 	const isOn = (place: Place, screen: Size) => copiesOf(place).some((copy) => fitsOn(copy, screen, tileSize));
 	const isOnAnyScreen = (place: Place) => layout.screens.some((screen) => isOn(place, screen));
@@ -213,7 +231,7 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 		const right = turnRight(direction);
 		if (isTaken(add(place, left)) || isTaken(add(place, right))) return false;
 		const ahead = add(place, direction);
-		if (isFilled(ahead)) return mayTouch;
+		if (isFilled(ahead)) return mayTouch && !isClosed(ahead);
 		return !isTaken(add(ahead, left)) && !isTaken(add(ahead, right));
 	}
 
@@ -239,7 +257,7 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 	}
 
 	const parents = new Set(tiles.slice(1).map(({ parent }) => parent));
-	const indexes = tiles.map((_, index) => index);
+	const indexes = tiles.map((_, index) => index).filter((index) => !isClosed(tiles[index]));
 	const inner = indexes.filter((index) => parents.has(index));
 	// A tip that ran into the path has ended there, so it never grows on.
 	const tips = indexes.filter(
@@ -287,17 +305,13 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 	const stopped = latest.first + latest.length - 1; // the tip that stopped last
 	const growStopped = () => (arrivedTips.includes(stopped) ? growFrom(stopped, canTouch) : null);
 
-	// That one just stopped, so another tip grows on.
-	function growOlderTip() {
-		const places = arrivedTips.filter((index) => index !== stopped).map((index) => growFrom(index, canTouch));
-		return pickRandom(places.filter((place) => place !== null)) ?? null;
-	}
-
+	const olderTips = arrivedTips.filter((index) => index !== stopped);
+	const arrivedInner = inner.filter((index) => arrived.has(index));
+	const growAny = (from: number[], mayTouch: boolean) =>
+		pickRandom(from.map((index) => growFrom(index, mayTouch)).filter((place) => place !== null)) ?? null;
+	const growOlderTip = () => growAny(olderTips, canTouch);
 	// A new branch never touches anything straight away, or all gaps would slowly fill up.
-	function growBranch() {
-		const places = inner.filter((index) => arrived.has(index)).map((index) => growFrom(index, false));
-		return pickRandom(places.filter((place) => place !== null)) ?? null;
-	}
+	const growBranch = () => growAny(arrivedInner, false);
 
 	const place = Math.random() < tipChance ? (growOlderTip() ?? growBranch()) : (growBranch() ?? growOlderTip());
 	return place ?? growStopped();
@@ -308,16 +322,31 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 function addStretch(maze: Maze, start: number, fillLimit: number): Maze | null {
 	const first = maze.tiles.length;
 	const tiles = [...maze.tiles];
-	const variation = random(lengthVariation.min, lengthVariation.max);
+	const variation = randomIn(lengthVariation);
+	const hasLeaf = Math.random() < maze.settings.leafChance;
 	const maxLength = Math.max(1, Math.round(maze.settings.branchLength * variation));
-	let tile = nextTile(maze, fillLimit, start);
+	// With a leaf it can't run into the path, or the leaf would close a loop.
+	const growing = hasLeaf ? { ...maze, settings: { ...maze.settings, canTouch: false } } : maze;
+	let tile = nextTile(growing, fillLimit, start);
 	while (tile) {
 		tiles.push(tile);
-		tile = tiles.length - first < maxLength ? nextTile({ ...maze, tiles }, fillLimit) : null;
+		tile = tiles.length - first < maxLength ? nextTile({ ...growing, tiles }, fillLimit) : null;
 	}
 	const length = tiles.length - first;
 	if (!length) return null;
-	return { ...maze, tiles, stretches: [...maze.stretches, { first, length, start }] };
+	// The tile it hangs on has to be new too, so nothing else has joined that one yet.
+	if (hasLeaf && length > 1) tiles.at(-1)!.leaf = true;
+	const shade = shadeFrom(maze, tiles[first].parent);
+	return { ...maze, tiles, stretches: [...maze.stretches, { first, length, start, shade }] };
+}
+
+// The shade of a stretch that grows out of this tile. A tip that grows on keeps its shade, a new branch gets its own.
+function shadeFrom({ settings, tiles, stretches }: Maze, parent: number): Shade {
+	const isTip = !tiles.some((tile, index) => index > 0 && tile.parent === parent);
+	if (isTip) return stretches.find(({ first, length }) => parent < first + length)!.shade;
+	const pick = Math.random();
+	if (pick < settings.darkerChance) return "darker";
+	return pick < settings.darkerChance + settings.lighterChance ? "lighter" : "base";
 }
 
 function durationAt(tileSize: number) {
@@ -384,9 +413,11 @@ export const maze: Pattern<Maze> = {
 		const tileSize = tileSizeOf(settings);
 		const copiesOf = symmetries[symmetry];
 		const squares: paper.Path[] = [];
+		const leafColor = new paper.Color(colors.accent);
 		const size = tileSize + 1; // a pixel larger, so there are no thin lines between them
 		for (const stretch of stretches) {
 			const grown = grownLength(stretch, settings, now);
+			const color = new paper.Color(colors[stretch.shade]);
 			// Each square slides out of the one before it, once that has arrived.
 			for (let i = 0; i < stretch.length && i < grown; i++) {
 				const progress = Math.min(grown - i, 1);
@@ -397,16 +428,18 @@ export const maze: Pattern<Maze> = {
 					const x = middle.x + (from.x + (copy.x - from.x) * progress) * tileSize;
 					const y = middle.y + (from.y + (copy.y - from.y) * progress) * tileSize;
 					if (isVisible(x, y, size, view)) {
-						squares.push(
-							new paper.Path.Rectangle(new paper.Rectangle(x - size / 2, y - size / 2, size, size)),
+						const square = new paper.Path.Rectangle(
+							new paper.Rectangle(x - size / 2, y - size / 2, size, size),
 						);
+						square.fillColor = tile.leaf ? leafColor : color;
+						squares.push(square);
 					}
 				});
 			}
 		}
 		mazeGroup.removeChildren();
-		mazeGroup.addChildren(squares);
-		mazeGroup.fillColor = new paper.Color(colors.base);
+		// The newest are at the bottom, so every square slides out from under the one before it.
+		mazeGroup.addChildren(squares.reverse());
 	},
 };
 
