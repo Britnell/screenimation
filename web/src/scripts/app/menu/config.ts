@@ -11,6 +11,7 @@ const size = find<HTMLInputElement>("#size");
 // Every pattern has its own setting for the size, but they all share one slider.
 const sizes = {
 	pixelSize: { min: 20, max: 60, step: 5 },
+	mazeSize: { min: 20, max: 60, step: 2 },
 	gridSize: { min: 100, max: 400, step: 10 },
 	tileSize: { min: 80, max: 400, step: 10 },
 	foldSize: { min: 72, max: 144, step: 4 },

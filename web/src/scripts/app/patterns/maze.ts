@@ -3,8 +3,8 @@
 // Then it starts again with other random settings, so every run has its own shape.
 // Every screen shows the same maze around its own middle, instead of a part of the big picture. Larger ones show more.
 import paper from "paper";
-import { lighterAndDarker, random } from "../../color";
-import { background, hue, layout, type Box, type Pattern } from "../canvas";
+import { palette, random } from "../../color";
+import { background, hue, layout, mazeSize, type Box, type Pattern } from "../canvas";
 
 // Position in the grid, in tiles from the centre tile. Y goes down.
 type Place = { x: number; y: number };
@@ -20,7 +20,8 @@ type Stretch = {
 };
 // Random for every run, and the same during all of it.
 type Settings = {
-	tileSize: number; // CSS pixels. Both the path and the gaps are this wide
+	sizeVariation: number; // times the size from the menu, so runs differ a little
+	tileDuration: number; // how long a moving path takes for each tile (ms). Stays the same when the size changes
 	symmetry: keyof typeof symmetries;
 	straightChance: number; // how often a path goes straight on. Otherwise it turns
 	leftChance: number; // how often a turn is to the left. Away from 0.5 it curls up more
@@ -36,15 +37,16 @@ type Maze = {
 	stretches: Stretch[]; // together these are all of the tiles
 };
 
-// How long a moving path takes for each tile (ms), for the smallest and the largest ones. In between for other sizes.
+// How long a moving path takes for each tile (ms), at these tile sizes (CSS pixels). In between for other sizes.
 const tileDuration = { min: 350, max: 1000 };
+const tileDurationSizes = { min: 20, max: 60 };
 const maxEase = 700; // how long a stretch takes to get up to speed, and to stop again (ms). Less for very short ones
 const overlap = 300; // how long before a stretch stops the next one starts (ms)
 const restartDelay = 1000; // from the last tile being fully grown to the next run (ms)
 const lead = 500; // how long before a stretch grows it's chosen, so every screen has it in time (ms)
 
 // The ranges and chances that the settings of each run are picked from.
-const tileSizeRange = { min: 20, max: 60 };
+const sizeVariationRange = { min: 0.85, max: 1.15 };
 const straightRange = { min: 0.3, max: 0.97 }; // high spreads out quickly in long lines, low is dense and twisty
 const leftRange = { min: 0.2, max: 0.8 };
 const branchLengthRange = { min: 4, max: 20 };
@@ -102,6 +104,9 @@ const allDirections: Place[] = [
 	{ x: 0, y: -1 },
 ];
 
+// In CSS pixels. Both the path and the gaps are this wide. Follows the slider during a run, which zooms in or out.
+const tileSizeOf = ({ sizeVariation }: Settings) => mazeSize * sizeVariation;
+
 type Size = { width: number; height: number };
 
 // If any part of a tile is visible on a screen of this size, with the maze in its middle.
@@ -134,10 +139,12 @@ function startPlaces(symmetry: Settings["symmetry"], tileSize: number) {
 
 function newRun(now: number): Maze {
 	const symmetry = pickRandom(symmetryNames);
-	const tileSize = random(tileSizeRange.min, tileSizeRange.max);
+	const sizeVariation = random(sizeVariationRange.min, sizeVariationRange.max);
+	const tileSize = mazeSize * sizeVariation;
 	const lengthRange = Math.random() < spikyChance ? spikyLengthRange : branchLengthRange;
 	const settings: Settings = {
-		tileSize,
+		sizeVariation,
+		tileDuration: durationAt(tileSize),
 		symmetry,
 		straightChance: random(straightRange.min, straightRange.max),
 		leftChance: random(leftRange.min, leftRange.max),
@@ -154,7 +161,8 @@ function newRun(now: number): Maze {
 
 // How much of the smallest screen the path covers, from 0 to 1. Tiles that are partly visible count too.
 function filledPart({ settings, tiles }: Maze) {
-	const { tileSize, symmetry } = settings;
+	const { symmetry } = settings;
+	const tileSize = tileSizeOf(settings);
 	const screen = smallestScreen();
 	const countAlong = (length: number) => 2 * Math.ceil(length / 2 / tileSize + 0.5) - 1;
 	const visible = tiles.flatMap(symmetries[symmetry]).filter((place) => fitsOn(place, screen, tileSize));
@@ -166,7 +174,8 @@ function filledPart({ settings, tiles }: Maze) {
 function nextTile(maze: Maze, continuing: boolean): Tile | null {
 	const { settings, tiles } = maze;
 	if (filledPart(maze) >= settings.fillLimit) return null;
-	const { tileSize, symmetry, straightChance, leftChance, tipChance, canTouch } = settings;
+	const tileSize = tileSizeOf(settings);
+	const { symmetry, straightChance, leftChance, tipChance, canTouch } = settings;
 	const copiesOf = symmetries[symmetry];
 	const filled = new Set(tiles.flatMap(copiesOf).map(keyOf));
 	const isFilled = (place: Place) => filled.has(keyOf(place));
@@ -278,25 +287,26 @@ function addStretch(maze: Maze, start: number): Maze | null {
 	return { ...maze, tiles, stretches: [...maze.stretches, { first, length, start }] };
 }
 
-function durationPerTile({ tileSize }: Settings) {
-	const scale = (tileSize - tileSizeRange.min) / (tileSizeRange.max - tileSizeRange.min);
+function durationAt(tileSize: number) {
+	const { min, max } = tileDurationSizes;
+	const scale = (tileSize - min) / (max - min);
 	return tileDuration.min + (tileDuration.max - tileDuration.min) * scale;
 }
 
 // Short stretches have no time for the whole ease. They speed up until halfway and then slow down.
-const easeDuration = (length: number, settings: Settings) => Math.min(maxEase, length * durationPerTile(settings));
+const easeDuration = (length: number, settings: Settings) => Math.min(maxEase, length * settings.tileDuration);
 
 // For a whole stretch. Speeding up and slowing down each cover half the distance of full speed, so that adds one
 // ease in total.
 const growDuration = (length: number, settings: Settings) =>
-	length * durationPerTile(settings) + easeDuration(length, settings);
+	length * settings.tileDuration + easeDuration(length, settings);
 
 // How far a stretch has grown, in tiles. It starts and stops gently, with the same constant speed in between
 // however long it is.
 function grownLength({ start, length }: Stretch, settings: Settings, now: number) {
 	const duration = growDuration(length, settings);
 	const ease = easeDuration(length, settings);
-	const perTile = durationPerTile(settings);
+	const perTile = settings.tileDuration;
 	const elapsed = Math.min(Math.max(now - start, 0), duration);
 	const left = duration - elapsed;
 	if (elapsed < ease) return elapsed ** 2 / (2 * ease) / perTile;
@@ -323,11 +333,12 @@ export const maze: Pattern<Maze> = {
 	},
 
 	draw({ settings, tiles, stretches }, now, view) {
-		const { lighter, darker } = lighterAndDarker(hue);
-		background.fillColor = new paper.Color(lighter);
+		const colors = palette(hue);
+		background.fillColor = new paper.Color(colors.darkest);
 
 		const middle = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
-		const { tileSize, symmetry } = settings;
+		const { symmetry } = settings;
+		const tileSize = tileSizeOf(settings);
 		const copiesOf = symmetries[symmetry];
 		const squares: paper.Path[] = [];
 		const size = tileSize + 1; // a pixel larger, so there are no thin lines between them
@@ -352,7 +363,7 @@ export const maze: Pattern<Maze> = {
 		}
 		mazeGroup.removeChildren();
 		mazeGroup.addChildren(squares);
-		mazeGroup.fillColor = new paper.Color(darker);
+		mazeGroup.fillColor = new paper.Color(colors.base);
 	},
 };
 

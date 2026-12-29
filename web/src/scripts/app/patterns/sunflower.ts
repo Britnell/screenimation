@@ -163,7 +163,7 @@ export const sunflower: Pattern<Sunflower> = {
 			dark: { color: colors.darker, shade: colors.darkest, opacity: 0.3 },
 			accent: { color: colors.accent, shade: colors.accentDarker, opacity: 0.6 },
 		};
-		background.fillColor = new paper.Color(colors.base);
+		background.fillColor = new paper.Color(colors.darkest);
 		const context = surface.begin(view);
 		const middleX = view.x + view.width / 2;
 		const middleY = view.y + view.height / 2;

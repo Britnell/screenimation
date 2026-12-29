@@ -6,7 +6,7 @@
 // Now and then they flip: the tip stays where it is and becomes the base, and the old base comes loose.
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
-import { lighterAndDarker, random } from "../../color";
+import { palette, random } from "../../color";
 import { background, gridSize, hue, type Box, type Pattern } from "../canvas";
 import {
 	clamp,
@@ -257,10 +257,10 @@ export const arms: Pattern<Arms> = {
 
 	draw(scene, now, view) {
 		const { base: offset, moves } = scene;
-		const { lighter, darker } = lighterAndDarker(hue);
-		background.fillColor = new paper.Color(darker);
+		const colors = palette(hue);
+		background.fillColor = new paper.Color(colors.darkest);
 
-		const color = new paper.Color(lighter);
+		const color = new paper.Color(colors.base);
 		const tilt = driftAt(scene.tilt, now);
 		armGroup.removeChildren();
 		armGroup.addChildren(

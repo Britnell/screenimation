@@ -9,6 +9,7 @@ export type Settings = {
 	colorMode: ColorMode;
 	hue: number; // the central hue in custom mode
 	brightness: number; // of all screens, from 0.1 to 1
+	mazeSize: number; // of the tiles in the maze animation, in CSS pixels. Every run varies it a little
 	gridSize: number; // between arms in the arms animation, in CSS pixels
 	pixelSize: number; // of the wave animation, in CSS pixels
 	tileSize: number; // of the tile animation, in CSS pixels
@@ -25,6 +26,7 @@ export const defaultSettings: Settings = {
 	colorMode: "custom",
 	hue: 0,
 	brightness: 1,
+	mazeSize: 40,
 	gridSize: 300,
 	pixelSize: 40,
 	tileSize: 200,

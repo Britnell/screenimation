@@ -60,6 +60,7 @@ export let utcOffset = 0; // of the server, in minutes
 
 // The same settings, for the patterns. The hue is the one of this moment, so it can also come from the time of day.
 export let hue = 0;
+export let mazeSize = settings.mazeSize;
 export let gridSize = settings.gridSize;
 export let pixelSize = settings.pixelSize;
 export let tileSize = settings.tileSize;
@@ -192,7 +193,7 @@ function setPattern(value: string, newRun: number) {
 
 function setSettings(value: Settings) {
 	settings = { ...value, ...unconfirmed };
-	({ gridSize, pixelSize, tileSize, foldSize, moonSize } = settings);
+	({ mazeSize, gridSize, pixelSize, tileSize, foldSize, moonSize } = settings);
 	notify("settings");
 }
 
