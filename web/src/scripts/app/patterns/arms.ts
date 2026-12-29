@@ -70,8 +70,8 @@ const tilting: DriftOptions = {
 	size: { min: 100, max: 1000 }, // how late the last arms are (ms). x and y add up in one corner
 	smallBias: 2,
 	levelChance: 0.2,
-	speed: 0.15, // keep well below 0.3, or arms can move backwards while x and y both change
-	pause: { min: 4000, max: 6000 },
+	duration: { min: 6000, max: 8000 }, // keep well above 3000, or arms can move backwards while x and y both change
+	pause: { min: 8000, max: 12_000 },
 };
 const skewing: DriftOptions = {
 	// In spacings per row or column, which is the tangent of the angle. The most is 30 degrees, to match the arms.

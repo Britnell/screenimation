@@ -22,9 +22,11 @@ export type DriftOptions = {
 	size: { min: number; max: number }; // to either side
 	smallBias: number; // 1 makes every size as likely, 2 (squared) or more makes small ones more likely
 	levelChance: number; // how often it goes to 0, or stays there, instead of to a random size
-	speed: number; // change per ms, on average. Larger changes take longer
 	pause: { min: number; max: number }; // between changes (ms). Also gives every screen time to receive the next one
-};
+} & (
+	| { speed: number } // change per ms, on average. Larger changes take longer
+	| { duration: { min: number; max: number } } // of every change (ms), whatever its size
+);
 
 export const endOf = ({ start, duration }: Move) => start + duration;
 
@@ -37,16 +39,15 @@ export const valueAt = ({ from, to, start, duration }: Move, time: number) =>
 	from + (to - from) * ease((time - start) / duration);
 
 // From any value to any other, or to 0. For x or y of the tilt or skew.
-export function nextDrift(
-	from: number,
-	now: number,
-	{ size, smallBias, levelChance, speed, pause }: DriftOptions,
-): Move {
+export function nextDrift(from: number, now: number, options: DriftOptions): Move {
+	const { size, smallBias, levelChance, pause } = options;
 	const randomSide = Math.random() < 0.5 ? -1 : 1;
 	const side = Math.sign(from) || randomSide; // only changes sides after stopping at 0, to avoid big swings
 	const target = side * (size.min + (size.max - size.min) * Math.random() ** smallBias);
 	const to = Math.random() < levelChance ? 0 : target;
-	const duration = Math.max(Math.abs(to - from) / speed, 1); // not 0 when staying level, as it's divided by
+	const change = Math.abs(to - from);
+	const time = "speed" in options ? change / options.speed : random(options.duration.min, options.duration.max);
+	const duration = change ? Math.max(time, 1) : 1; // not 0 when staying level, as it's divided by
 	return { from, to, start: now + random(pause.min, pause.max), duration };
 }
 
