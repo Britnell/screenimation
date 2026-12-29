@@ -27,7 +27,7 @@ export const defaultSettings: Settings = {
 	hue: 0,
 	brightness: 1,
 	mazeSize: 40,
-	gridSize: 300,
+	gridSize: 200,
 	pixelSize: 40,
 	tileSize: 200,
 	foldSize: 144,

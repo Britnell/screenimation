@@ -12,7 +12,7 @@ const size = find<HTMLInputElement>("#size");
 const sizes = {
 	pixelSize: { min: 20, max: 60, step: 5 },
 	mazeSize: { min: 20, max: 60, step: 2 },
-	gridSize: { min: 100, max: 400, step: 10 },
+	gridSize: { min: 80, max: 270, step: 10 },
 	tileSize: { min: 80, max: 400, step: 10 },
 	foldSize: { min: 72, max: 144, step: 4 },
 	moonSize: { min: 55, max: 110, step: 5 },

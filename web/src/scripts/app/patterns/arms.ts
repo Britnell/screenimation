@@ -3,6 +3,7 @@
 // The grid slowly tilts in time: arms run later towards one side. Across and down each drift between being
 // level, with arms in sync, and random tilts.
 // Even slower and less often, the grid itself skews: rows and columns turn diagonal, around the arm in the middle.
+// All arms also grow thicker and thinner together, too slowly to see it happen.
 // Now and then they flip: the tip stays where it is and becomes the base, and the old base comes loose.
 // Every screen shows its own grid around its own middle, instead of a part of the big picture.
 import paper from "paper";
@@ -37,6 +38,7 @@ type Arms = {
 	moves: Move[][];
 	tilt: Drift;
 	skew: Drift;
+	thickness: Move; // of every arm, as a fraction of the grid size
 	flipping: boolean; // waiting for every joint to come to rest, to flip then
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
@@ -44,8 +46,8 @@ type Arms = {
 // Fractions of the grid size, which is the spacing between arms, so changing that zooms in or out.
 const segmentCount = 3; // add one to get another joint
 const segmentLength = 0.5; // the same for all, so an arm still looks the same after flipping
-const thickness = 0.18;
-const reach = segmentCount * segmentLength + thickness / 2; // of a straight arm
+const thickness = { min: 0.11, max: 0.28 }; // drifts between these
+const reach = segmentCount * segmentLength + thickness.max / 2; // of a straight arm
 
 // Random for every move (ms). The shortest pause also gives every screen time to receive the move.
 const pause = { min: 500, max: 4000 };
@@ -78,6 +80,13 @@ const skewing: DriftOptions = {
 	levelChance: 0.2,
 	speed: 0.000009, // from straight to 30 degrees takes about 64 seconds
 	pause: { min: 6000, max: 8000 },
+};
+
+// How the thickness changes. The shortest pause also gives every screen time to receive the next change.
+const thickening = {
+	minChange: 0.06, // enough to notice afterwards
+	duration: { min: 25_000, max: 40_000 },
+	pause: { min: 1000, max: 4000 },
 };
 
 const armGroup = new paper.Group();
@@ -131,6 +140,20 @@ function firstMoves(angles: number[], now: number) {
 	});
 }
 
+// To any other thickness that's different enough.
+function nextThickness(from: number, now: number): Move {
+	const { minChange, duration, pause } = thickening;
+	const thinner = Math.max(from - minChange - thickness.min, 0); // how much room there is on either side
+	const thicker = Math.max(thickness.max - from - minChange, 0);
+	const pick = random(0, thinner + thicker);
+	return {
+		from,
+		to: pick < thinner ? thickness.min + pick : from + minChange + pick - thinner,
+		start: now + random(pause.min, pause.max),
+		duration: random(duration.min, duration.max),
+	};
+}
+
 // How late an arm is (ms).
 function lagAt({ x, y }: paper.Point, tilt: Tilt, view: Box) {
 	const along = (size: number, position: number) => {
@@ -180,7 +203,7 @@ function prepareFlip(scene: Arms, now: number): Arms {
 }
 
 // Describes the same arm from its other end. Only once every joint of every arm is at rest, so nothing jumps.
-function flip({ base, moves, tilt, skew }: Arms, now: number): Arms {
+function flip({ base, moves, tilt, skew, thickness }: Arms, now: number): Arms {
 	const angles = moves.map((queue) => queue.at(-1)!.to);
 	const tip = pointsOf(new paper.Point(base.x, base.y), angles, 1).at(-1)!;
 	// The last segment is now the first, and points the other way. The other joints bend the other way.
@@ -200,6 +223,7 @@ function flip({ base, moves, tilt, skew }: Arms, now: number): Arms {
 		moves: firstMoves(flipped, now),
 		tilt,
 		skew,
+		thickness,
 		flipping: false,
 		nextToss: nextToss(now),
 	};
@@ -211,11 +235,11 @@ const basesOf = ({ x, y, width, height }: Box, spacing: number, offset: Offset, 
 		(place) => new paper.Point(x + width / 2 + place.x * spacing, y + height / 2 + place.y * spacing),
 	);
 
-const armOf = (base: paper.Point, angles: number[], spacing: number, color: paper.Color) =>
+const armOf = (base: paper.Point, angles: number[], spacing: number, width: number, color: paper.Color) =>
 	new paper.Path({
 		segments: pointsOf(base, angles, spacing),
 		strokeColor: color,
-		strokeWidth: thickness * spacing,
+		strokeWidth: width,
 		strokeCap: "round",
 		strokeJoin: "round",
 	});
@@ -234,6 +258,7 @@ export const arms: Pattern<Arms> = {
 				moves: firstMoves(folded, now),
 				tilt: firstDrift(now, tilting),
 				skew: firstDrift(now, skewing),
+				thickness: nextThickness(random(thickness.min, thickness.max), now),
 				flipping: false,
 				nextToss: nextToss(now),
 			};
@@ -241,6 +266,9 @@ export const arms: Pattern<Arms> = {
 		const tilt = continueDrift(current.tilt, now, tilting);
 		const skew = continueDrift(current.skew, now, skewing);
 		if (tilt !== current.tilt || skew !== current.skew) return { ...current, tilt, skew };
+		if (now >= endOf(current.thickness)) {
+			return { ...current, thickness: nextThickness(current.thickness.to, now) };
+		}
 		if (current.flipping) {
 			const { x, y } = driftAt(current.tilt, now);
 			const latest = now - Math.abs(x) - Math.abs(y); // the time that the latest arm is at
@@ -261,6 +289,7 @@ export const arms: Pattern<Arms> = {
 		background.fillColor = new paper.Color(colors.darkest);
 
 		const color = new paper.Color(colors.base);
+		const width = valueAt(scene.thickness, now) * gridSize;
 		const tilt = driftAt(scene.tilt, now);
 		armGroup.removeChildren();
 		armGroup.addChildren(
@@ -270,6 +299,7 @@ export const arms: Pattern<Arms> = {
 					base,
 					moves.map((queue) => angleAt(queue, time)),
 					gridSize,
+					width,
 					color,
 				);
 			}),
