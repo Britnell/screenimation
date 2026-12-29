@@ -30,7 +30,7 @@ export const defaultSettings: Settings = {
 	gridSize: 200,
 	pixelSize: 40,
 	tileSize: 200,
-	foldSize: 144,
+	foldSize: 62,
 	moonSize: 75,
 	shuffle: false,
 	shuffleMinutes: 5,

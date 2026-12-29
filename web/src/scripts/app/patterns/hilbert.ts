@@ -11,7 +11,7 @@ import { background, foldSize, hue, layout, type Box, type Pattern } from "../ca
 import { createSurface } from "../surface";
 
 type Point = { x: number; y: number };
-type Band = { color: "darkest" | "lighter" | "lightest" | "accent"; length: number }; // length in squares
+type Band = { color: "darkest" | "darker" | "base" | "lighter" | "lightest" | "accent"; length: number }; // length in squares
 type Pan = { from: Point; to: Point; start: number; duration: number }; // times in ms, start in server time
 type Hilbert = {
 	pattern: "hilbert";
@@ -24,8 +24,8 @@ type Hilbert = {
 	pan: Pan; // which part of the curve is in the middle of the screen, in pixels from its own middle
 };
 
-// Of the coarse grid, in CSS pixels at the largest size. All other distances are for that size too, as smaller sizes
-// only zoom out.
+// Of the coarse grid, in CSS pixels before zooming. All other distances are for that size too, as the size setting only
+// zooms out.
 const squareSize = 144;
 const order = 6; // the coarse grid has 2 ** order squares across. Enough for the largest screens at the smallest size
 const lineWidth = 0.7; // as a fraction of the distance between two parts of the line
@@ -172,7 +172,7 @@ function verticesOf(index: number, { from, to, start, duration }: Hilbert, now: 
 
 function draw(scene: Hilbert, now: number, view: Box) {
 	const colors = palette(hue);
-	background.fillColor = new paper.Color(colors.darker);
+	background.fillColor = new paper.Color(colors.dark);
 	const context = surface.begin(view);
 	context.save();
 	const { pan } = scene;
@@ -245,11 +245,16 @@ function draw(scene: Hilbert, now: number, view: Box) {
 	context.restore();
 }
 
-// Mostly light, with one darker band and a short accent.
+// Mostly the central hue. The further a colour is from it, the less there is of it.
 function randomBands(): Band[] {
-	const colors = ["lighter", "lightest", "lighter", "darkest", "lightest", "lighter", "lightest"] as const;
-	const bands: Band[] = colors.map((color) => ({ color, length: random(2, 7) }));
-	return [...bands, { color: "accent", length: random(0.8, 1.6) }];
+	const variants: Band[] = [
+		{ color: "lighter", length: random(3, 5) },
+		{ color: "darkest", length: random(1, 2) },
+		{ color: "accent", length: random(0.8, 1.6) },
+		{ color: "darker", length: random(3, 5) },
+		{ color: "lightest", length: random(1, 2) },
+	];
+	return variants.flatMap((variant): Band[] => [{ color: "base", length: random(2.5, 5) }, variant]);
 }
 
 // Doesn't go straight back to the figure before, unless there's no other way.

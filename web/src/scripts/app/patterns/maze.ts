@@ -41,7 +41,7 @@ type Maze = {
 const tileDuration = { min: 350, max: 1000 };
 const tileDurationSizes = { min: 20, max: 60 };
 const maxEase = 700; // how long a stretch takes to get up to speed, and to stop again (ms). Less for very short ones
-const overlap = 300; // how long before a stretch stops the next one starts (ms)
+const pause = { min: 200, max: 600 }; // from an arm stopping to the next one starting (ms)
 const armCount = 2; // how many stretches grow at the same time
 const retryInterval = 500; // how long to wait if there's no place for another stretch yet (ms)
 const restartDelay = 1000; // from the last tile being fully grown to the next run (ms)
@@ -165,7 +165,7 @@ function newRun(now: number): Maze {
 	let maze: Maze = { pattern: "maze", settings, tiles, stretches: [{ first: 0, length, start }] };
 	const lines = Math.random() < 0.5 ? startLines.min : startLines.max;
 	for (let i = 0; i < lines || maze.tiles.length < minStartTiles; i++) {
-		const next = addStretch(maze, now, settings.fillLimit * maxStartFill);
+		const next = addStretch(maze, now + lead, settings.fillLimit * maxStartFill);
 		if (!next) break;
 		const line = next.stretches.at(-1)!;
 		line.start = now - growDuration(line.length, settings); // fully grown too
@@ -277,12 +277,12 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 	// The other arm is still growing, so some of its tiles aren't there yet.
 	const arrived = new Set<number>();
 	for (const stretch of stretches) {
-		const isEnding = endOf(stretch, settings) <= start + overlap;
+		const isEnding = endOf(stretch, settings) <= start;
 		const count = isEnding ? stretch.length : Math.floor(grownLength(stretch, settings, start));
 		for (let i = 0; i < count; i++) arrived.add(stretch.first + i);
 	}
 	const arrivedTips = tips.filter((index) => arrived.has(index));
-	const ended = stretches.filter((stretch) => endOf(stretch, settings) <= start + overlap);
+	const ended = stretches.filter((stretch) => endOf(stretch, settings) <= start);
 	const latest = ended.reduce((a, b) => (endOf(b, settings) >= endOf(a, settings) ? b : a));
 	const stopped = latest.first + latest.length - 1; // the tip that stopped last
 	const growStopped = () => (arrivedTips.includes(stopped) ? growFrom(stopped, canTouch) : null);
@@ -356,14 +356,15 @@ export const maze: Pattern<Maze> = {
 	next(current, now) {
 		if (!current) return newRun(now);
 		const { settings, stretches } = current;
-		// The next stretch starts just before one stops, so there are always two moving.
-		const growing = stretches.filter((stretch) => now < endOf(stretch, settings) - overlap - lead).length;
+		// When an arm stops, the next one starts after a short pause. The other arm keeps moving in the meantime.
+		const growing = stretches.filter((stretch) => now < endOf(stretch, settings) + pause.min - lead).length;
 		if (growing >= armCount) return null;
 		if (Math.abs(now - failedAt) >= retryInterval) {
 			// All tiles of a stretch are chosen at once, so the first arm leaves half of the room for the other one.
 			const { fillLimit } = settings;
 			const limit = growing ? fillLimit : (filledPart(current) + fillLimit) / 2;
-			const next = addStretch(current, now + lead, limit);
+			const start = now + lead + random(0, pause.max - pause.min);
+			const next = addStretch(current, start, limit);
 			if (next) return next;
 			failedAt = now;
 		}

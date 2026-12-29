@@ -63,6 +63,7 @@ const accentOf = (hue: number, brightness: number): Color => ({
 export function palette(hue: number) {
 	return {
 		darkest: toCss({ ...shadeOf(hue, 0), brightness: 0.45 }),
+		dark: toCss({ ...shadeOf(hue, 0), brightness: 0.57 }), // for backgrounds that darkest still shows up on
 		darker: toCss(shadeOf(hue, 0.25)),
 		base: toCss(shadeOf(hue, 0.5)),
 		lighter: toCss(shadeOf(hue, 0.75)),
