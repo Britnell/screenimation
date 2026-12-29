@@ -17,8 +17,8 @@ What this project is for and how it should feel. How the code works is in `AGENT
 - **Two kinds:**
   - _Each screen:_ every screen shows its own, around its own middle. Most patterns need a visual centre, so this is fine.
   - _Across screens:_ one big picture in a shared space, where things move from one screen to the next. These are the hardest to come up with and the most special.
-- **Favourites:** wave, maze and arms. Gates is good too. The rest were first demos: keep them, but don't spend much time on them.
-- Drawing a small reference image and seeing a world grow out of it (wave) is the favourite feature of all.
+- **Favourites:** wavefunction, maze and arms. Gates is good too. The rest were first demos: keep them, but don't spend much time on them.
+- Drawing a small reference image and seeing a world grow out of it (wavefunction) is the favourite feature of all.
 - Borrowing ideas from elsewhere is fine if they're made our own and done well. A few great ones beat many average ones.
 
 ## Colour

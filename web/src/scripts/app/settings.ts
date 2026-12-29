@@ -11,7 +11,7 @@ export type Settings = {
 	brightness: number; // of all screens, from 0.1 to 1
 	mazeSize: number; // of the tiles in the maze animation, in CSS pixels. Every run varies it a little
 	gridSize: number; // between arms in the arms animation, in CSS pixels
-	pixelSize: number; // of the wave animation, in CSS pixels
+	pixelSize: number; // of the wavefunction animation, in CSS pixels
 	tileSize: number; // of the tile animation, in CSS pixels
 	foldSize: number; // of the squares that the line in the hilbert animation folds up in, in CSS pixels
 	moonSize: number; // the most between moons in the moons animation, in CSS pixels

@@ -9,8 +9,8 @@ import { collapse, createExtender, type Column } from "../collapse";
 import { background, drawing, hue, layout, pixelSize, type Pattern } from "../canvas";
 import { shadeColors, type Drawing } from "../drawing";
 
-type Wave = {
-	pattern: "wave";
+type Wavefunction = {
+	pattern: "wavefunction";
 	start: number; // in server time (ms)
 	cellSize: number;
 	// The part of the picture that is still needed, plus some columns that aren't in sight yet.
@@ -36,14 +36,14 @@ const scrolled = (start: number, now: number) =>
 
 // Only on the master: the new columns it's working on.
 let extender: (ReturnType<typeof createExtender> & { drawing: Drawing; rows: number }) | null = null;
-let job: { wave: Wave; kept: number; tries: number } | null = null; // kept is how many columns it continues from
+let job: { wavefunction: Wavefunction; kept: number; tries: number } | null = null; // kept is how many columns it continues from
 
 // Also only on the master: how long it has been trying to make the first picture (ms).
 let trying: { drawing: Drawing; pixelSize: number; spent: number } | null = null;
 
 // Returns the picture with more columns, or null if it has enough or isn't done yet.
-function extend(wave: Wave, drawing: Drawing, now: number): Wave | null {
-	const { start, cellSize, columns, firstColumn } = wave;
+function extend(wavefunction: Wavefunction, drawing: Drawing, now: number): Wavefunction | null {
+	const { start, cellSize, columns, firstColumn } = wavefunction;
 	const inSight = Math.ceil((scrolled(start, now + margin) + layout.bounds.width) / cellSize) - firstColumn;
 	if (columns.length - inSight >= chunk) return null;
 
@@ -52,8 +52,8 @@ function extend(wave: Wave, drawing: Drawing, now: number): Wave | null {
 		extender = { ...createExtender(drawing, chunk, rows), drawing, rows };
 		job = null;
 	}
-	if (job?.wave !== wave) {
-		job = { wave, kept: columns.length, tries: 0 };
+	if (job?.wavefunction !== wavefunction) {
+		job = { wavefunction, kept: columns.length, tries: 0 };
 		extender.start(columns);
 	}
 
@@ -69,7 +69,7 @@ function extend(wave: Wave, drawing: Drawing, now: number): Wave | null {
 	// A little extra on the left, for screens whose clock is slightly behind.
 	const dropped = Math.max(Math.floor(scrolled(start, now) / cellSize) - firstColumn - 1, 0);
 	return {
-		...wave,
+		...wavefunction,
 		columns: [...columns.slice(dropped, job.kept), ...added],
 		firstColumn: firstColumn + dropped,
 	};
@@ -78,8 +78,8 @@ function extend(wave: Wave, drawing: Drawing, now: number): Wave | null {
 // An image the size of the screen, to draw on with the normal canvas functions.
 const raster = new paper.Raster(new paper.Size(1, 1));
 
-export const wave: Pattern<Wave> = {
-	name: "wave",
+export const wavefunction: Pattern<Wavefunction> = {
+	name: "wavefunction",
 	items: raster,
 
 	next(current, now) {
@@ -105,8 +105,8 @@ export const wave: Pattern<Wave> = {
 		trying.spent += performance.now() - started;
 		if (!columns && trying.spent < maxFill) return null;
 		trying = null;
-		const scene: Wave = {
-			pattern: "wave",
+		const scene: Wavefunction = {
+			pattern: "wavefunction",
 			start: now + lead,
 			cellSize: pixelSize,
 			columns: columns ?? [],

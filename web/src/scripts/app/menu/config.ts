@@ -60,11 +60,11 @@ size.addEventListener("input", () => {
 	if (sizeName && sizeName !== "pixelSize") changeSettings({ [sizeName]: size.valueAsNumber });
 });
 for (const event of ["change", "pointerup", "pointercancel"]) size.addEventListener(event, () => (resizing = false));
-// Wave has to start again for another size, so only when the slider is released.
+// Wavefunction has to start again for another size, so only when the slider is released.
 size.addEventListener("change", () => {
 	if (sizeName !== "pixelSize") return;
 	changeSettings({ pixelSize: size.valueAsNumber });
-	choosePattern("wave");
+	choosePattern("wavefunction");
 });
 
 onChange((change) => {

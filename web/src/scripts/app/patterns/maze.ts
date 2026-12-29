@@ -1,5 +1,5 @@
-// A symmetric labyrinth that grows from in or near the middle, one square tile at a time, until enough
-// of the smallest screen is filled.
+// A symmetric labyrinth that grows from in or near the middle, with two arms at a time, until enough
+// of the smallest screen is filled. It starts with a few lines that are already there.
 // Then it starts again with other random settings, so every run has its own shape.
 // Every screen shows the same maze around its own middle, instead of a part of the big picture. Larger ones show more.
 import paper from "paper";
@@ -42,6 +42,8 @@ const tileDuration = { min: 350, max: 1000 };
 const tileDurationSizes = { min: 20, max: 60 };
 const maxEase = 700; // how long a stretch takes to get up to speed, and to stop again (ms). Less for very short ones
 const overlap = 300; // how long before a stretch stops the next one starts (ms)
+const armCount = 2; // how many stretches grow at the same time
+const retryInterval = 500; // how long to wait if there's no place for another stretch yet (ms)
 const restartDelay = 1000; // from the last tile being fully grown to the next run (ms)
 const lead = 500; // how long before a stretch grows it's chosen, so every screen has it in time (ms)
 
@@ -59,6 +61,10 @@ const touchChance = 0.5;
 const fillRange = { min: 0.25, max: 0.5 };
 const centerChance = 0.5; // how often a run starts in the middle. Otherwise somewhere near it
 const startDistance = 5; // how far from the middle that can be, in tiles across and down
+// What's already there when a run starts.
+const startLines = { min: 1, max: 2 };
+const minStartTiles = 6; // without the copies. Runs with very short lines get more of them
+const maxStartFill = 0.4; // how much of what the run will fill that can be, from 0 to 1
 
 // Every copy of a tile, including itself.
 const symmetries = {
@@ -156,7 +162,16 @@ function newRun(now: number): Maze {
 	const tiles = startPlaces(symmetry, tileSize).map((place) => ({ ...place, parent: 0 }));
 	const { length } = tiles;
 	const start = now - growDuration(length, settings); // so they appear fully grown
-	return { pattern: "maze", settings, tiles, stretches: [{ first: 0, length, start }] };
+	let maze: Maze = { pattern: "maze", settings, tiles, stretches: [{ first: 0, length, start }] };
+	const lines = Math.random() < 0.5 ? startLines.min : startLines.max;
+	for (let i = 0; i < lines || maze.tiles.length < minStartTiles; i++) {
+		const next = addStretch(maze, now, settings.fillLimit * maxStartFill);
+		if (!next) break;
+		const line = next.stretches.at(-1)!;
+		line.start = now - growDuration(line.length, settings); // fully grown too
+		maze = next;
+	}
+	return maze;
 }
 
 // How much of the smallest screen the path covers, from 0 to 1. Tiles that are partly visible count too.
@@ -169,11 +184,15 @@ function filledPart({ settings, tiles }: Maze) {
 	return new Set(visible.map(keyOf)).size / (countAlong(screen.width) * countAlong(screen.height));
 }
 
-// Where the path can grow next, or null if enough of the smallest screen is filled.
-// To continue a stretch it only grows from the newest tile, so then it's also null if that one is stuck.
-function nextTile(maze: Maze, continuing: boolean): Tile | null {
-	const { settings, tiles } = maze;
-	if (filledPart(maze) >= settings.fillLimit) return null;
+// When a stretch stops.
+const endOf = ({ start, length }: Stretch, settings: Settings) => start + growDuration(length, settings);
+
+// Where the path can grow next, or null if this much of the smallest screen is filled.
+// A new stretch starts at the given time, from a tile that has arrived by then. It's null if there's no such place.
+// Without a time it continues the newest stretch, so then it's null if that one is stuck.
+function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
+	const { settings, tiles, stretches } = maze;
+	if (filledPart(maze) >= fillLimit) return null;
 	const tileSize = tileSizeOf(settings);
 	const { symmetry, straightChance, leftChance, tipChance, canTouch } = settings;
 	const copiesOf = symmetries[symmetry];
@@ -249,38 +268,52 @@ function nextTile(maze: Maze, continuing: boolean): Tile | null {
 		return false;
 	}
 
-	const newest = tiles.length - 1;
-	const growNewest = () => (tips.includes(newest) ? growFrom(newest, canTouch) : null);
+	if (!canReach(smallestScreen())) return null;
+	if (start === undefined) {
+		const newest = tiles.length - 1;
+		return tips.includes(newest) ? growFrom(newest, canTouch) : null;
+	}
 
-	// The newest one just stopped, so another tip grows on.
+	// The other arm is still growing, so some of its tiles aren't there yet.
+	const arrived = new Set<number>();
+	for (const stretch of stretches) {
+		const isEnding = endOf(stretch, settings) <= start + overlap;
+		const count = isEnding ? stretch.length : Math.floor(grownLength(stretch, settings, start));
+		for (let i = 0; i < count; i++) arrived.add(stretch.first + i);
+	}
+	const arrivedTips = tips.filter((index) => arrived.has(index));
+	const ended = stretches.filter((stretch) => endOf(stretch, settings) <= start + overlap);
+	const latest = ended.reduce((a, b) => (endOf(b, settings) >= endOf(a, settings) ? b : a));
+	const stopped = latest.first + latest.length - 1; // the tip that stopped last
+	const growStopped = () => (arrivedTips.includes(stopped) ? growFrom(stopped, canTouch) : null);
+
+	// That one just stopped, so another tip grows on.
 	function growOlderTip() {
-		const places = tips.filter((index) => index !== newest).map((index) => growFrom(index, canTouch));
+		const places = arrivedTips.filter((index) => index !== stopped).map((index) => growFrom(index, canTouch));
 		return pickRandom(places.filter((place) => place !== null)) ?? null;
 	}
 
 	// A new branch never touches anything straight away, or all gaps would slowly fill up.
 	function growBranch() {
-		const places = inner.map((index) => growFrom(index, false));
+		const places = inner.filter((index) => arrived.has(index)).map((index) => growFrom(index, false));
 		return pickRandom(places.filter((place) => place !== null)) ?? null;
 	}
 
-	if (!canReach(smallestScreen())) return null;
-	if (continuing) return growNewest();
 	const place = Math.random() < tipChance ? (growOlderTip() ?? growBranch()) : (growBranch() ?? growOlderTip());
-	return place ?? growNewest();
+	return place ?? growStopped();
 }
 
-// Adds the next stretch, or returns null if the maze is finished. It gets a random length, but ends earlier if it
-// gets stuck.
-function addStretch(maze: Maze, start: number): Maze | null {
+// Adds the next stretch, or returns null if the maze is finished or there's no place for one yet. It gets a random
+// length, but ends earlier if it gets stuck or this much of the smallest screen is filled.
+function addStretch(maze: Maze, start: number, fillLimit: number): Maze | null {
 	const first = maze.tiles.length;
 	const tiles = [...maze.tiles];
 	const variation = random(lengthVariation.min, lengthVariation.max);
 	const maxLength = Math.max(1, Math.round(maze.settings.branchLength * variation));
-	let tile = nextTile(maze, false);
+	let tile = nextTile(maze, fillLimit, start);
 	while (tile) {
 		tiles.push(tile);
-		tile = tiles.length - first < maxLength ? nextTile({ ...maze, tiles }, true) : null;
+		tile = tiles.length - first < maxLength ? nextTile({ ...maze, tiles }, fillLimit) : null;
 	}
 	const length = tiles.length - first;
 	if (!length) return null;
@@ -314,18 +347,27 @@ function grownLength({ start, length }: Stretch, settings: Settings, now: number
 	return (elapsed - ease / 2) / perTile;
 }
 
+let failedAt = 0; // when there was last no place for another stretch
+
 export const maze: Pattern<Maze> = {
 	name: "maze",
 	items: mazeGroup,
 
 	next(current, now) {
 		if (!current) return newRun(now);
-		const last = current.stretches.at(-1)!;
-		const end = last.start + growDuration(last.length, current.settings);
-		// The next stretch starts just before this one stops, so there's always something moving.
-		if (now < end - overlap - lead) return null;
-		const next = addStretch(current, now + lead);
-		if (next) return next;
+		const { settings, stretches } = current;
+		// The next stretch starts just before one stops, so there are always two moving.
+		const growing = stretches.filter((stretch) => now < endOf(stretch, settings) - overlap - lead).length;
+		if (growing >= armCount) return null;
+		if (Math.abs(now - failedAt) >= retryInterval) {
+			// All tiles of a stretch are chosen at once, so the first arm leaves half of the room for the other one.
+			const { fillLimit } = settings;
+			const limit = growing ? fillLimit : (filledPart(current) + fillLimit) / 2;
+			const next = addStretch(current, now + lead, limit);
+			if (next) return next;
+			failedAt = now;
+		}
+		const end = Math.max(...stretches.map((stretch) => endOf(stretch, settings)));
 		if (now < end + restartDelay) return null;
 		// const percent = (part: number) => `${Math.round(part * 100)}%`;
 		// console.log(`maze: ${percent(filledPart(current))} filled, limit ${percent(current.settings.fillLimit)}`, current.settings);

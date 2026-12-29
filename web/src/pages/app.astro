@@ -4,7 +4,7 @@ import Menu from "../components/menu/Menu.astro";
 import PixelEditor from "../components/PixelEditor.astro";
 import Layout from "../layouts/Layout.astro";
 
-// Every image in this folder is a template for the wave animation.
+// Every image in this folder is a template for the wavefunction animation.
 const templates = readdirSync("public/wfc")
     .filter((file) => file.endsWith(".png"))
     .map((file) => file.slice(0, -".png".length))

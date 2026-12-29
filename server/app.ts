@@ -59,7 +59,7 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
   // the latest ones, for screens that join later and for the next master.
   let scene: unknown = null;
   let sceneTime = 0; // when it came in
-  // The drawing for the wave animation. Until someone chooses or edits one, screens use the default one.
+  // The drawing for the wavefunction animation. Until someone chooses or edits one, screens use the default one.
   let drawing: unknown = isObject(saved.drawing) && Array.isArray(saved.drawing.shades) ? saved.drawing : null;
 
   let master: string | undefined;

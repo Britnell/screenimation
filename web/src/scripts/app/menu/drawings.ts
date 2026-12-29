@@ -1,4 +1,4 @@
-// The drawings for wave and tile: the templates, the user's own ones, and the buttons to edit them.
+// The drawings for wavefunction and tile: the templates, the user's own ones, and the buttons to edit them.
 import { drawing, hue, onChange, shareDrawing } from "../canvas";
 import { loadTemplate, newDrawing, shadeColors, type Drawing } from "../drawing";
 import { openEditor } from "../editor";

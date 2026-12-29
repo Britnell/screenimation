@@ -17,7 +17,7 @@ import { stars } from "./patterns/stars";
 import { sunflower } from "./patterns/sunflower";
 import { tile } from "./patterns/tile";
 import { tracks } from "./patterns/tracks";
-import { wave } from "./patterns/wave";
+import { wavefunction } from "./patterns/wavefunction";
 import { weave } from "./patterns/weave";
 
 export type Entry = {
@@ -30,7 +30,7 @@ export type Entry = {
 };
 
 export const catalog: Entry[] = [
-	{ pattern: wave, label: "Wave", kind: "across", options: ["drawing", "pixelSize"] },
+	{ pattern: wavefunction, label: "Wavefunction", kind: "across", options: ["drawing", "pixelSize"] },
 	{ pattern: maze, label: "Maze", kind: "each", options: ["mazeSize"] },
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
 	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },

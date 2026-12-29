@@ -49,7 +49,8 @@ const socket = io(`http://${location.hostname}:3000/app`);
 // Everything below is shared by all screens. Only change it with the functions further down.
 export let settings: Settings = { ...defaultSettings };
 export let pattern = ""; // the name of the one that's showing
-// For wave. Until someone chooses or edits one, every screen loads the default one by itself. Null until then.
+// For wavefunction. Until someone chooses or edits one, every screen loads the default one by itself.
+// Null until then.
 export let drawing: Drawing | null = null;
 export let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, height: 0 }, center: { x: 0, y: 0 } };
 export let master: string | undefined; // the id of a screen in the layout
@@ -245,10 +246,11 @@ export const choosePattern = (name: string) => socket.emit("pattern", name);
 // Back to the pattern that was playing before. The server remembers them, as shuffle and other screens choose too.
 export const playPrevious = () => socket.emit("previous");
 
-// Shows this drawing on every screen, this one too. Tile picks it up by itself. Any other pattern makes way for wave.
+// Shows this drawing on every screen, this one too. Tile picks it up by itself. Any other pattern makes way for
+// wavefunction.
 export function shareDrawing(value: Drawing) {
 	socket.emit("drawing", value);
-	if (pattern !== "tile") choosePattern("wave");
+	if (pattern !== "tile") choosePattern("wavefunction");
 }
 
 // Moves a screen, or the centre point if the id is "center".
