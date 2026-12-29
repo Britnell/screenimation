@@ -31,8 +31,11 @@ type Settings = {
 	straightChance: number; // how often a path goes straight on. Otherwise it turns
 	leftChance: number; // how often a turn is to the left. Away from 0.5 it curls up more
 	branchLength: number; // how long a stretch is on average, in tiles. Each one gets its own length around this
-	tipChance: number; // how often an older tip grows on after a stretch. Otherwise a new branch starts anywhere
-	canTouch: boolean; // if a tip can run into another part of the path, which closes a loop
+	tipChance: number; // how often a tip grows on after a stretch. Otherwise a new branch starts
+	growFrom: (typeof growFromModes)[number]; // which arms new stretches grow out of
+	growFromChance: number; // how often a stretch follows that. Otherwise it grows out of any arm
+	armChoice: number; // how many of the newest or oldest arms it picks from. Only arms with room count
+	touchChance: number; // how often a stretch may run into another part of the path, which closes a loop
 	darkerChance: number; // how often a new branch is darker than the rest
 	lighterChance: number; // and how often lighter
 	leafChance: number; // how often a stretch ends in a leaf
@@ -64,11 +67,15 @@ const spikyChance = 0.1; // how often a run gets only very short branches instea
 const spikyLengthRange = { min: 1, max: 2 };
 const lengthVariation = { min: 0.5, max: 1.5 }; // of each stretch, times the average of the run
 const tipRange = { min: 0.2, max: 0.8 };
-const touchChance = 0.5;
+const growFromModes = ["anywhere", "newest", "oldest"] as const;
+const growFromChanceRange = { min: 0.5, max: 1 };
+const armChoices = [1, 2];
+const touchRange = { min: 0, max: 1 };
 const shadeRange = { min: 0.025, max: 0.125 }; // for darker and lighter separately, so a run can have more of one
 const leafRange = { min: 0.05, max: 0.25 };
 // Because of the gaps, a screen with no room left is only about 45% to 70% filled. The run ends then at the latest.
 const fillRange = { min: 0.25, max: 0.5 };
+const fourfoldFillRange = { min: 0.45, max: 0.6 }; // with four copies it fills up faster, so this makes those runs longer
 const centerChance = 0.5; // how often a run starts in the middle. Otherwise somewhere near it
 const startDistance = 5; // how far from the middle that can be, in tiles across and down
 // What's already there when a run starts.
@@ -159,6 +166,7 @@ function newRun(now: number): Maze {
 	const sizeVariation = randomIn(sizeVariationRange);
 	const tileSize = mazeSize * sizeVariation;
 	const lengthRange = Math.random() < spikyChance ? spikyLengthRange : branchLengthRange;
+	const isFourfold = symmetry === "horizontalAndVertical" || symmetry === "quarterTurn";
 	const settings: Settings = {
 		sizeVariation,
 		tileDuration: durationAt(tileSize),
@@ -167,11 +175,14 @@ function newRun(now: number): Maze {
 		leftChance: randomIn(leftRange),
 		branchLength: randomIn(lengthRange),
 		tipChance: randomIn(tipRange),
-		canTouch: Math.random() < touchChance,
+		growFrom: "newest", // TEMP for testing, was: pickRandom([...growFromModes])
+		growFromChance: randomIn(growFromChanceRange),
+		armChoice: 1, //pickRandom(armChoices),
+		touchChance: randomIn(touchRange),
 		darkerChance: randomIn(shadeRange),
 		lighterChance: randomIn(shadeRange),
 		leafChance: randomIn(leafRange),
-		fillLimit: randomIn(fillRange),
+		fillLimit: randomIn(isFourfold ? fourfoldFillRange : fillRange),
 	};
 	const tiles = startPlaces(symmetry, tileSize).map((place) => ({ ...place, parent: 0 }));
 	const { length } = tiles;
@@ -204,11 +215,11 @@ const endOf = ({ start, length }: Stretch, settings: Settings) => start + growDu
 // Where the path can grow next, or null if this much of the smallest screen is filled.
 // A new stretch starts at the given time, from a tile that has arrived by then. It's null if there's no such place.
 // Without a time it continues the newest stretch, so then it's null if that one is stuck.
-function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
+function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: number): Tile | null {
 	const { settings, tiles, stretches } = maze;
 	if (filledPart(maze) >= fillLimit) return null;
 	const tileSize = tileSizeOf(settings);
-	const { symmetry, straightChance, leftChance, tipChance, canTouch } = settings;
+	const { symmetry, straightChance, leftChance, tipChance } = settings;
 	const copiesOf = symmetries[symmetry];
 	const filled = new Set(tiles.flatMap(copiesOf).map(keyOf));
 	const isFilled = (place: Place) => filled.has(keyOf(place));
@@ -305,15 +316,27 @@ function nextTile(maze: Maze, fillLimit: number, start?: number): Tile | null {
 	const stopped = latest.first + latest.length - 1; // the tip that stopped last
 	const growStopped = () => (arrivedTips.includes(stopped) ? growFrom(stopped, canTouch) : null);
 
-	const olderTips = arrivedTips.filter((index) => index !== stopped);
+	const from = Math.random() < settings.growFromChance ? settings.growFrom : "anywhere";
+	// Growing from the newest arms, the one that just stopped can go on too. Otherwise that's only the last resort.
+	const usableTips = from === "newest" ? arrivedTips : arrivedTips.filter((index) => index !== stopped);
 	const arrivedInner = inner.filter((index) => arrived.has(index));
-	const growAny = (from: number[], mayTouch: boolean) =>
-		pickRandom(from.map((index) => growFrom(index, mayTouch)).filter((place) => place !== null)) ?? null;
-	const growOlderTip = () => growAny(olderTips, canTouch);
+	const placesFrom = (indexes: number[], mayTouch: boolean) =>
+		indexes.map((index) => growFrom(index, mayTouch)).filter((place) => place !== null);
+	const tipPlaces = placesFrom(usableTips, canTouch);
 	// A new branch never touches anything straight away, or all gaps would slowly fill up.
-	const growBranch = () => growAny(arrivedInner, false);
+	const branchPlaces = placesFrom(arrivedInner, false);
 
-	const place = Math.random() < tipChance ? (growOlderTip() ?? growBranch()) : (growBranch() ?? growOlderTip());
+	// Stretches are in the order they started, so their index is their age.
+	const armOf = ({ parent }: Tile) => stretches.findIndex(({ first, length }) => parent < first + length);
+	const arms = [...new Set([...tipPlaces, ...branchPlaces].map(armOf))].sort((a, b) => a - b);
+	const { armChoice } = settings;
+	const chosenArms = from === "newest" ? arms.slice(-armChoice) : from === "oldest" ? arms.slice(0, armChoice) : arms;
+	const pickFrom = (places: Tile[]) =>
+		pickRandom(places.filter((place) => chosenArms.includes(armOf(place)))) ?? null;
+	const growTip = () => pickFrom(tipPlaces);
+	const growBranch = () => pickFrom(branchPlaces);
+
+	const place = Math.random() < tipChance ? (growTip() ?? growBranch()) : (growBranch() ?? growTip());
 	return place ?? growStopped();
 }
 
@@ -326,11 +349,11 @@ function addStretch(maze: Maze, start: number, fillLimit: number): Maze | null {
 	const hasLeaf = Math.random() < maze.settings.leafChance;
 	const maxLength = Math.max(1, Math.round(maze.settings.branchLength * variation));
 	// With a leaf it can't run into the path, or the leaf would close a loop.
-	const growing = hasLeaf ? { ...maze, settings: { ...maze.settings, canTouch: false } } : maze;
-	let tile = nextTile(growing, fillLimit, start);
+	const canTouch = !hasLeaf && Math.random() < maze.settings.touchChance;
+	let tile = nextTile(maze, fillLimit, canTouch, start);
 	while (tile) {
 		tiles.push(tile);
-		tile = tiles.length - first < maxLength ? nextTile({ ...growing, tiles }, fillLimit) : null;
+		tile = tiles.length - first < maxLength ? nextTile({ ...maze, tiles }, fillLimit, canTouch) : null;
 	}
 	const length = tiles.length - first;
 	if (!length) return null;
