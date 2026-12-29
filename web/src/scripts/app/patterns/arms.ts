@@ -55,6 +55,7 @@ const pause = { min: 500, max: 4000 };
 // A move that reaches a screen slightly late barely shows, because it starts gently.
 const wakeUp = { pause: { min: 50, max: 800 }, minTurn: 90 };
 const duration = { min: 2000, max: 9000 };
+const maxSpeed = 180; // of a joint, halfway through its move (degrees per second). Large turns take longer if needed
 const tossInterval = { min: 4000, max: 10_000 }; // between coin tosses for flipping
 const flipChance = 0.5; // at every toss
 // Where joints can stop: every multiple of 45, 60 and 90 degrees.
@@ -121,12 +122,18 @@ function turnTowards(from: number, target: number) {
 }
 
 // By default any turn to a different direction, after a normal pause.
-const nextMove = (joint: number, targets: number[], now: number, options = { pause, minTurn: 1 }): Move => ({
-	from: targets[joint],
-	to: turnTowards(targets[joint], randomStop(joint, targets, options.minTurn)),
-	start: now + random(options.pause.min, options.pause.max),
-	duration: random(duration.min, duration.max),
-});
+function nextMove(joint: number, targets: number[], now: number, options = { pause, minTurn: 1 }): Move {
+	const from = targets[joint];
+	const to = turnTowards(from, randomStop(joint, targets, options.minTurn));
+	// Easing makes the middle of a move pi / 2 times as fast as its average.
+	const shortest = ((Math.abs(to - from) * Math.PI) / 2 / maxSpeed) * 1000;
+	return {
+		from,
+		to,
+		start: now + random(options.pause.min, options.pause.max),
+		duration: Math.max(random(duration.min, duration.max), shortest),
+	};
+}
 
 // Sets off every joint from rest: a random one wakes up, and the others follow in their own time. Each takes into
 // account where the ones before it are going.
