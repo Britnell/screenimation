@@ -3,6 +3,7 @@
 // The grid slowly tilts in time: arms run later towards one side. Across and down each drift between being
 // level, with arms in sync, and random tilts.
 // Even slower and less often, the grid itself skews: rows and columns turn diagonal, around the arm in the middle.
+// Now and then the arms slowly move apart or closer together, also around the arm in the middle, at the same size.
 // All arms also grow thicker and thinner together, too slowly to see it happen.
 // Their corners slowly get rounder and sharper too, and their ends flatter and more pointed.
 // Now and then they flip: another point stays where it is and becomes the base, and the old base comes loose.
@@ -34,7 +35,7 @@ import { createSurface } from "../surface";
 type Tilt = { x: number; y: number };
 type Arms = {
 	pattern: "arms";
-	base: Offset; // of the middle arm. Changes with every flip
+	base: Offset; // of the middle arm, in grid sizes from the middle of the screen. Changes with every flip
 	anchor: number; // which point of the arm is the base, from 0 at one end up to segmentCount at the other
 	// For each segment, how it turns: its moves in order, from what the latest arm still has to do up to what comes
 	// next. The same for every arm. First the segments before the anchor, then those after it, both starting at the
@@ -43,6 +44,7 @@ type Arms = {
 	moves: Move[][];
 	tilt: Drift;
 	skew: Drift;
+	spread: Move; // how far apart the arms are, as a fraction of the grid size. Changes at a constant speed
 	thickness: Move; // of every arm, as a fraction of the grid size
 	// The shape of every arm, from 0 to 1. Values outside of that count as the nearest, so it stays there for a while.
 	roundness: Move; // of the corners, at both the ends and the joints
@@ -51,7 +53,7 @@ type Arms = {
 	nextToss: number; // when to toss a coin for the next flip, in server time (ms)
 };
 
-// Fractions of the grid size, which is the spacing between arms, so changing that zooms in or out.
+// Fractions of the grid size, so changing that zooms in or out.
 const segmentCount = 3; // add one to get another joint
 const segmentLength = 0.5; // the same for all, so an arm still looks the same after flipping
 const thickness = { min: 0.11, max: 0.28 }; // drifts between these
@@ -63,7 +65,7 @@ const pause = { min: 500, max: 4000 };
 // A move that reaches a screen slightly late barely shows, because it starts gently.
 const wakeUp = { pause: { min: 50, max: 800 }, minTurn: 90 };
 const duration = { min: 2000, max: 9000 };
-const maxSpeed = 180; // of a joint, halfway through its move (degrees per second). Large turns take longer if needed
+const maxSpeed = 120; // of a joint, halfway through its move (degrees per second). Large turns take longer if needed
 const tossInterval = { min: 4000, max: 10_000 }; // between coin tosses for flipping
 const flipChance = 0.5; // at every toss
 const middleChance = 0.25; // how often a flip picks a joint in between as the base, instead of an end
@@ -107,6 +109,17 @@ const thickening: Variation = {
 	minChange: 0.06, // enough to notice afterwards
 	duration: { min: 25_000, max: 40_000 },
 	pause: { min: 1000, max: 4000 },
+};
+
+// How the spread changes. It starts at the center and goes up to the offset to either side of it. At the least the
+// arms overlap a lot, and at the most a straight arm just reaches the next one.
+const spread = { center: 1.32, offset: 0.32 };
+const spreading: Variation = {
+	min: spread.center - spread.offset,
+	max: spread.center + spread.offset,
+	minChange: 0.2,
+	duration: { min: 10_000, max: 20_000 },
+	pause: { min: 10_000, max: 45_000 }, // long enough to settle at every new size
 };
 
 // How the roundness and flatness change, each in its own time.
@@ -207,6 +220,9 @@ function nextVariation(from: number, now: number, { min, max, minChange, duratio
 const firstVariation = (now: number, options: Variation) =>
 	nextVariation(random(options.min, options.max), now, options);
 
+// Unlike the other variations, this one doesn't start and stop gently.
+const spreadAt = ({ from, to, start, duration }: Move, time: number) => mix(from, to, clamp((time - start) / duration));
+
 // How late an arm is (ms).
 function lagAt({ x, y }: paper.Point, tilt: Tilt, view: Box) {
 	const along = (size: number, position: number) => {
@@ -299,11 +315,14 @@ function prepareFlip(scene: Arms, now: number): Arms {
 function flip(scene: Arms, now: number): Arms {
 	const angles = scene.moves.map((queue) => queue.at(-1)!.to);
 	const anchor = nextAnchor(scene.anchor);
-	const { x, y } = pointsOf(new paper.Point(scene.base.x, scene.base.y), angles, scene.anchor, 1)[anchor];
+	const point = pointsOf(new paper.Point(scene.base.x, scene.base.y), angles, scene.anchor, 1)[anchor];
+	const spread = spreadAt(scene.spread, now);
+	const { x, y } = point.divide(spread); // in spacings
+	const middle = placeOf(Math.round(-x), Math.round(-y), { x, y }, driftAt(scene.skew, now));
 	return {
 		...scene,
-		// The arm that is now nearest to the middle becomes the middle one, which the grid skews around.
-		base: placeOf(Math.round(-x), Math.round(-y), { x, y }, driftAt(scene.skew, now)),
+		// The arm that is now nearest to the middle becomes the middle one, which the grid skews and spreads around.
+		base: { x: middle.x * spread, y: middle.y * spread },
 		anchor,
 		moves: firstMoves(reanchor(angles, scene.anchor, anchor), anchor, now),
 		flipping: false,
@@ -312,10 +331,14 @@ function flip(scene: Arms, now: number): Arms {
 }
 
 // The base of every arm. Includes arms that start outside the screen but can reach into it.
-const basesOf = ({ x, y, width, height }: Box, spacing: number, offset: Offset, skew: Skew) =>
-	gridOf(width / 2 / spacing + reach, height / 2 / spacing + reach, skew, offset).map(
+function basesOf({ x, y, width, height }: Box, base: Offset, skew: Skew, spread: number) {
+	const spacing = gridSize * spread;
+	const margin = reach / spread;
+	const offset = { x: base.x / spread, y: base.y / spread };
+	return gridOf(width / 2 / spacing + margin, height / 2 / spacing + margin, skew, offset).map(
 		(place) => new paper.Point(x + width / 2 + place.x * spacing, y + height / 2 + place.y * spacing),
 	);
+}
 
 type Shape = { roundness: number; flatness: number }; // from 0 to 1
 
@@ -417,6 +440,7 @@ export const arms: Pattern<Arms> = {
 				moves: firstMoves(folded, 0, now),
 				tilt: firstDrift(now, tilting),
 				skew: firstDrift(now, skewing),
+				spread: nextVariation(spread.center, now, spreading),
 				thickness: firstVariation(now, thickening),
 				roundness: firstVariation(now, shaping),
 				flatness: firstVariation(now, shaping),
@@ -429,6 +453,9 @@ export const arms: Pattern<Arms> = {
 		if (tilt !== current.tilt || skew !== current.skew) return { ...current, tilt, skew };
 		if (now >= endOf(current.thickness)) {
 			return { ...current, thickness: nextVariation(current.thickness.to, now, thickening) };
+		}
+		if (now >= endOf(current.spread)) {
+			return { ...current, spread: nextVariation(current.spread.to, now, spreading) };
 		}
 		for (const key of ["roundness", "flatness"] as const) {
 			if (now >= endOf(current[key])) return { ...current, [key]: nextVariation(current[key].to, now, shaping) };
@@ -448,7 +475,7 @@ export const arms: Pattern<Arms> = {
 	},
 
 	draw(scene, now, view) {
-		const { base: offset, anchor, moves } = scene;
+		const { anchor, moves } = scene;
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.darkest);
 
@@ -460,7 +487,7 @@ export const arms: Pattern<Arms> = {
 			flatness: clamp(valueAt(scene.flatness, now)),
 		};
 		const tilt = driftAt(scene.tilt, now);
-		for (const base of basesOf(view, gridSize, offset, driftAt(scene.skew, now))) {
+		for (const base of basesOf(view, scene.base, driftAt(scene.skew, now), spreadAt(scene.spread, now))) {
 			const time = now - lagAt(base, tilt, view);
 			const angles = moves.map((queue) => angleAt(queue, time));
 			drawArm(context, pointsOf(base, angles, anchor, gridSize), width, shape);
