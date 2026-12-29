@@ -1,6 +1,6 @@
 // A new colour falls over the previous one, like a curtain with a wavy edge.
 import paper from "paper";
-import { baseColor, colorVariation, random, type Color } from "../../color";
+import { baseColor, colorVariation, random, toCss, type Color } from "../../color";
 import { background, hue, layout, type Pattern } from "../canvas";
 
 // Sizes are fractions of all screens together: wavelength of the width, amplitude of the height.
@@ -56,7 +56,7 @@ export const curtain: Pattern<Curtain> = {
 	draw({ from, to, waves, start, fall }, now, view) {
 		const { bounds } = layout;
 		const { x: left, width } = view;
-		background.fillColor = new paper.Color(from);
+		background.fillColor = new paper.Color(toCss(from));
 		// Starts with the whole edge above the highest screen, ends with all of it below the lowest.
 		const progress = Math.min(Math.max((now - start) / fall, 0), 1);
 		const reach = waves.reduce((sum, wave) => sum + wave.amplitude, 0);
@@ -74,6 +74,6 @@ export const curtain: Pattern<Curtain> = {
 		// The top sits above all screens, so the shape never crosses itself.
 		const curtainTop = -bounds.height;
 		curtainPath.segments = [[left, curtainTop], ...edge, [left + width, curtainTop]] as any;
-		curtainPath.fillColor = new paper.Color(to);
+		curtainPath.fillColor = new paper.Color(toCss(to));
 	},
 };

@@ -1,14 +1,15 @@
 // Works out the colour and brightness of all screens from the settings and the time. Every screen does this by itself,
 // and they agree because the time is the server's.
 import type { Color } from "../color";
+import { positionOf } from "../perception";
 import type { Settings } from "./settings";
 
 const hourMs = 60 * 60 * 1000;
 const sleepFade = 5 * 60 * 1000; // how long it takes to fade to black (ms). Less if it's set to sleep sooner
 
-const red = 0;
-const orange = 28; // also gives the warm whites, with a low saturation
-const blue = 215; // also gives the cool whites
+const red = positionOf(0);
+const orange = positionOf(28); // also gives the warm whites, with a low saturation
+const blue = positionOf(215); // also gives the cool whites
 
 // The colour at some moments of the day, and gradual changes in between. Blue and orange are on opposite sides of the
 // colour wheel, so the hue only switches while everything is white. Otherwise it would pass through green or purple.

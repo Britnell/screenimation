@@ -2,7 +2,7 @@
 // the screen. Through its opening you see the next colour, with the next gate as a dot in it.
 // Every screen shows the same flight in its own middle, instead of a part of the big picture.
 import paper from "paper";
-import { baseColor, colorVariation, random, type Color } from "../../color";
+import { baseColor, colorVariation, random, toCss, type Color } from "../../color";
 import { background, hue, type Pattern } from "../canvas";
 
 const shapes = ["square", "semicircle", "arch", "rectangle", "triangle"] as const;
@@ -114,7 +114,7 @@ export const gates: Pattern<Gates> = {
 	},
 
 	draw({ gates: [covering, ...visible] }, now, view) {
-		const colorOf = ({ color }: Gate) => new paper.Color({ ...color, hue: (hue + color.hue) % 360 });
+		const colorOf = ({ color }: Gate) => new paper.Color(toCss({ ...color, hue: hue + color.hue }));
 		background.fillColor = colorOf(covering);
 		gateGroup.removeChildren();
 		for (const gate of visible) {

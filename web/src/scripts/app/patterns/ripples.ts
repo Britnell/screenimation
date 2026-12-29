@@ -2,7 +2,7 @@
 // darker than the background), ring width, gap, number of
 // rings and speed. However many rings it sends out, it counts as one ripple.
 import paper from "paper";
-import { baseColor, lighterAndDarker, random, type Color } from "../../color";
+import { baseColor, lighterAndDarker, random, toCss, type Color } from "../../color";
 import { background, hue, layout, reachFrom, type Pattern } from "../canvas";
 
 // Rings spreading from one point. Sizes are CSS pixels, and the point is in the same
@@ -68,7 +68,7 @@ export const ripples: Pattern<Ripples> = {
 
 	draw({ active }, now) {
 		const { bounds } = layout;
-		background.fillColor = new paper.Color(baseColor(hue));
+		background.fillColor = new paper.Color(toCss(baseColor(hue)));
 		while (ringShapes.length < active.length * maxRings) {
 			const shape = new paper.Shape.Circle(new paper.Point(0, 0), 1);
 			ringShapes.push(shape);
@@ -84,7 +84,7 @@ export const ripples: Pattern<Ripples> = {
 			const outer = spread - ring * (ripple.width + ripple.gap);
 			if (outer <= 0) return;
 			const inner = Math.max(outer - ripple.width, 0);
-			const color = new paper.Color({ ...ripple.color, hue: (hue + ripple.color.hue) % 360 });
+			const color = new paper.Color(toCss({ ...ripple.color, hue: hue + ripple.color.hue }));
 			shape.visible = true;
 			shape.position = new paper.Point(ripple.x - bounds.x, ripple.y - bounds.y);
 			shape.radius = (outer + inner) / 2;

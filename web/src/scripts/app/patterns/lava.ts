@@ -2,7 +2,7 @@
 // sizes that rise as they heat up and sink as they cool down. Loose blobs also rise out of it,
 // sometimes detach, and sink back. Everything that gets close flows together without hard edges.
 import paper from "paper";
-import { random, shadeOf } from "../../color";
+import { random, shadeOf, toCss } from "../../color";
 import { background, hue, layout, type Pattern } from "../canvas";
 
 // A loose circle that rises and sinks once. Sizes are CSS pixels, and x is in the same coordinates
@@ -212,7 +212,7 @@ export const lava: Pattern<Lava> = {
 		const { bounds, center } = layout;
 		const seconds = now / 1000;
 		const level = center.y - bounds.y;
-		background.fillColor = new paper.Color(shadeOf(hue, 0));
+		background.fillColor = new paper.Color(toCss(shadeOf(hue, 0)));
 
 		// Too far to the side to be visible or pull on anything visible.
 		const isNear = ({ x, radius }: { x: number; radius: number }) => {
@@ -258,6 +258,6 @@ export const lava: Pattern<Lava> = {
 		});
 		lavaPath.removeChildren();
 		lavaPath.addChildren(paths);
-		lavaPath.fillColor = new paper.Color(shadeOf(hue, 1));
+		lavaPath.fillColor = new paper.Color(toCss(shadeOf(hue, 1)));
 	},
 };

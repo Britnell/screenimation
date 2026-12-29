@@ -322,7 +322,7 @@ function updateFade() {
 function updateColor(now: number) {
 	const color = currentColor(settings, now, utcOffset);
 	hue = Math.round(color.hue * 10) / 10;
-	setTone({ saturation: color.saturation });
+	setTone({ saturation: Math.round(color.saturation * 1000) / 1000 }); // so the palette isn't new with every frame
 	const brightness = settings.brightness * color.brightness * sleepBrightness(settings, now);
 	const opacity = String(Math.round(brightness * 1000) / 1000);
 	if (stage.style.opacity !== opacity) stage.style.opacity = opacity; // the page behind it is black
