@@ -1,6 +1,6 @@
 // A symmetric labyrinth that grows from in or near the middle, with two arms at a time, until enough
 // of the smallest screen is filled. It starts with a few lines that are already there.
-// Some branches are a bit darker or lighter, and some arms end in a leaf in the accent colour.
+// Some branches are a bit darker or lighter, and some arms end in a leaf, in the accent colour or the lightest one.
 // Nothing ever joins a leaf, or the tile it hangs on.
 // Then it starts again with other random settings, so every run has its own shape.
 // Every screen shows the same maze around its own middle, instead of a part of the big picture. Larger ones show more.
@@ -12,8 +12,9 @@ import { background, hue, layout, mazeSize, type Box, type Pattern } from "../ca
 type Place = { x: number; y: number };
 type Tile = Place & {
 	parent: number; // index of the tile it grew out of. The first tile is its own parent
-	leaf?: boolean; // if the path ends here for good, in the accent colour
+	leaf?: LeafColor; // if the path ends here for good, in this colour
 };
+type LeafColor = "accent" | "lightest";
 type Shade = "darker" | "base" | "lighter";
 // Tiles that each grow out of the one before, corners included. They're all chosen at once, so they can grow in one
 // movement without stopping in between.
@@ -32,13 +33,13 @@ type Settings = {
 	leftChance: number; // how often a turn is to the left. Away from 0.5 it curls up more
 	branchLength: number; // how long a stretch is on average, in tiles. Each one gets its own length around this
 	tipChance: number; // how often a tip grows on after a stretch. Otherwise a new branch starts
-	growFrom: (typeof growFromModes)[number]; // which arms new stretches grow out of
+	growFrom: (typeof growFromModes)[number]; // which arm new stretches grow out of. Only arms with room count
 	growFromChance: number; // how often a stretch follows that. Otherwise it grows out of any arm
-	armChoice: number; // how many of the newest or oldest arms it picks from. Only arms with room count
 	touchChance: number; // how often a stretch may run into another part of the path, which closes a loop
 	darkerChance: number; // how often a new branch is darker than the rest
 	lighterChance: number; // and how often lighter
 	leafChance: number; // how often a stretch ends in a leaf
+	accentChance: number; // how often a leaf has the accent colour. Otherwise it's the lightest one
 	fillLimit: number; // how much of the smallest screen is filled when the run ends, from 0 to 1
 };
 type Maze = {
@@ -69,10 +70,10 @@ const lengthVariation = { min: 0.5, max: 1.5 }; // of each stretch, times the av
 const tipRange = { min: 0.2, max: 0.8 };
 const growFromModes = ["anywhere", "newest", "oldest"] as const;
 const growFromChanceRange = { min: 0.5, max: 1 };
-const armChoices = [1, 2];
 const touchRange = { min: 0, max: 1 };
 const shadeRange = { min: 0.025, max: 0.125 }; // for darker and lighter separately, so a run can have more of one
-const leafRange = { min: 0.05, max: 0.25 };
+const leafRange = { min: 0.15, max: 0.25 };
+const accentRange = { min: 0.05, max: 0.95 };
 // Because of the gaps, a screen with no room left is only about 45% to 70% filled. The run ends then at the latest.
 const fillRange = { min: 0.25, max: 0.5 };
 const fourfoldFillRange = { min: 0.45, max: 0.6 }; // with four copies it fills up faster, so this makes those runs longer
@@ -175,13 +176,13 @@ function newRun(now: number): Maze {
 		leftChance: randomIn(leftRange),
 		branchLength: randomIn(lengthRange),
 		tipChance: randomIn(tipRange),
-		growFrom: "newest", // TEMP for testing, was: pickRandom([...growFromModes])
+		growFrom: pickRandom([...growFromModes]),
 		growFromChance: randomIn(growFromChanceRange),
-		armChoice: 1, //pickRandom(armChoices),
 		touchChance: randomIn(touchRange),
 		darkerChance: randomIn(shadeRange),
 		lighterChance: randomIn(shadeRange),
 		leafChance: randomIn(leafRange),
+		accentChance: randomIn(accentRange),
 		fillLimit: randomIn(isFourfold ? fourfoldFillRange : fillRange),
 	};
 	const tiles = startPlaces(symmetry, tileSize).map((place) => ({ ...place, parent: 0 }));
@@ -329,8 +330,7 @@ function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: numb
 	// Stretches are in the order they started, so their index is their age.
 	const armOf = ({ parent }: Tile) => stretches.findIndex(({ first, length }) => parent < first + length);
 	const arms = [...new Set([...tipPlaces, ...branchPlaces].map(armOf))].sort((a, b) => a - b);
-	const { armChoice } = settings;
-	const chosenArms = from === "newest" ? arms.slice(-armChoice) : from === "oldest" ? arms.slice(0, armChoice) : arms;
+	const chosenArms = from === "newest" ? arms.slice(-1) : from === "oldest" ? arms.slice(0, 1) : arms;
 	const pickFrom = (places: Tile[]) =>
 		pickRandom(places.filter((place) => chosenArms.includes(armOf(place)))) ?? null;
 	const growTip = () => pickFrom(tipPlaces);
@@ -358,7 +358,7 @@ function addStretch(maze: Maze, start: number, fillLimit: number): Maze | null {
 	const length = tiles.length - first;
 	if (!length) return null;
 	// The tile it hangs on has to be new too, so nothing else has joined that one yet.
-	if (hasLeaf && length > 1) tiles.at(-1)!.leaf = true;
+	if (hasLeaf && length > 1) tiles.at(-1)!.leaf = Math.random() < maze.settings.accentChance ? "accent" : "lightest";
 	const shade = shadeFrom(maze, tiles[first].parent);
 	return { ...maze, tiles, stretches: [...maze.stretches, { first, length, start, shade }] };
 }
@@ -436,7 +436,6 @@ export const maze: Pattern<Maze> = {
 		const tileSize = tileSizeOf(settings);
 		const copiesOf = symmetries[symmetry];
 		const squares: paper.Path[] = [];
-		const leafColor = new paper.Color(colors.accent);
 		const size = tileSize + 1; // a pixel larger, so there are no thin lines between them
 		for (const stretch of stretches) {
 			const grown = grownLength(stretch, settings, now);
@@ -454,7 +453,7 @@ export const maze: Pattern<Maze> = {
 						const square = new paper.Path.Rectangle(
 							new paper.Rectangle(x - size / 2, y - size / 2, size, size),
 						);
-						square.fillColor = tile.leaf ? leafColor : color;
+						square.fillColor = tile.leaf ? new paper.Color(colors[tile.leaf]) : color;
 						squares.push(square);
 					}
 				});
