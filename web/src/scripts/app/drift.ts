@@ -1,5 +1,5 @@
 // Values that slowly drift between 0 and random sizes, across (x) and down (y) independently. And a grid that such a
-// drift can skew. Used by arms and moons.
+// drift can skew. Used by arms and moons, and sunflower for its easing.
 import { random } from "../color";
 
 // One gradual change from one value to another, such as a joint of an arm turning.
