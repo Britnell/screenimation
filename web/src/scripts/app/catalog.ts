@@ -30,7 +30,7 @@ export type Entry = {
 };
 
 export const catalog: Entry[] = [
-	{ pattern: wave, label: "Wave", kind: "each", options: ["drawing", "pixelSize"] },
+	{ pattern: wave, label: "Wave", kind: "across", options: ["drawing", "pixelSize"] },
 	{ pattern: maze, label: "Maze", kind: "each" },
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
 	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },

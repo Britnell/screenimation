@@ -1,7 +1,8 @@
-// An endless pixel picture in the style of a small drawing. First it fills the screen, in the order in
-// which the algorithm decides on the pixels. Then it slowly scrolls, with new columns coming in on the right.
-// Unlike in the other patterns, every screen shows the same picture, from its own top left corner.
-// So they all fill up at once, and the picture only has to be as big as the largest screen.
+// An endless pixel picture in the style of a small drawing. First it fills the left end of all screens, in the
+// order in which the algorithm decides on the pixels, while more columns are added until it reaches the right end.
+// Then it slowly scrolls to the left, from one screen to the next, with new columns coming in on the right.
+// Only the left-right position of the screens counts. Each one shows the picture from its own top edge, so it only has
+// to be as high as the tallest screen.
 // Only the master runs the algorithm. Its rounding can differ between browsers, so the result is shared, not a seed.
 import paper from "paper";
 import { collapse, createExtender, type Column } from "../collapse";
@@ -29,7 +30,7 @@ const margin = 1000; // new columns have to arrive this long before they come in
 const maxFill = 1500; // how long it tries to make the first picture. The server replaces a master after 3 s (ms)
 const maxTries = 30; // then the new columns no longer have to fit
 
-// How far the picture has moved to the left, in CSS pixels.
+// How far the picture has moved to the left since the start, in CSS pixels.
 const scrolled = (start: number, now: number) =>
 	(Math.max(now - start - fillDuration - popDuration, 0) / 1000) * scrollSpeed;
 
@@ -41,9 +42,9 @@ let job: { wave: Wave; kept: number; tries: number } | null = null; // kept is h
 let trying: { drawing: Drawing; pixelSize: number; spent: number } | null = null;
 
 // Returns the picture with more columns, or null if it has enough or isn't done yet.
-function extend(wave: Wave, drawing: Drawing, width: number, now: number): Wave | null {
+function extend(wave: Wave, drawing: Drawing, now: number): Wave | null {
 	const { start, cellSize, columns, firstColumn } = wave;
-	const inSight = Math.ceil((scrolled(start, now + margin) + width) / cellSize) - firstColumn;
+	const inSight = Math.ceil((scrolled(start, now + margin) + layout.bounds.width) / cellSize) - firstColumn;
 	if (columns.length - inSight >= chunk) return null;
 
 	const rows = columns[0].shades.length;
@@ -89,7 +90,7 @@ export const wave: Pattern<Wave> = {
 		const height = Math.max(...layout.screens.map((screen) => screen.height));
 		// It only grows to the right, so it starts again if a taller screen joins.
 		if (current && current.columns[0].shades.length * current.cellSize >= height) {
-			return extend(current, drawing, width, now);
+			return extend(current, drawing, now);
 		}
 		// If it gets stuck, it tries again on the next frame. Noisy drawings can take far too long, so it gives up.
 		if (trying?.drawing !== drawing || trying.pixelSize !== pixelSize) trying = { drawing, pixelSize, spent: 0 };
@@ -161,7 +162,7 @@ export const wave: Pattern<Wave> = {
 
 		// Whole screen pixels, so there are no thin lines between the cells.
 		const toScreen = (cell: number) => Math.round(cell * cellSize * pixelRatio);
-		const scroll = Math.round(scrolled(start, now) * pixelRatio);
+		const scroll = Math.round((scrolled(start, now) + view.x) * pixelRatio);
 
 		columns.forEach(({ shades, decidedAt }, i) => {
 			const x = firstColumn + i;
