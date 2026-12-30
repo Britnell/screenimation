@@ -1,19 +1,19 @@
-// A floor plan that never stops changing. Thick walls divide the screen into rooms, in a few shades of one colour.
+// A floor plan that never stops changing. Thick walls divide the area of all screens together into rooms, in a few shades of one colour.
 // Walls slide, new rooms open like a drawer from the edge of another one, others close again, and now and then
 // a new shade sweeps through a room.
 // Sometimes the whole plan unfolds: its mirror image opens from one side, until both are the same size.
 // The plan slowly gets fuller and emptier. Each time it fills up in another style: by the golden ratio, as a grid,
 // as a spiral or as a symmetric building.
-// Positions are parts of a room instead of pixels, so the same plan fills every screen. On wide screens it lies on
-// its side.
+// Positions are parts of a room instead of pixels, so the plan still fills everything when screens are moved. Rooms
+// stay about the same size: with more screens there are more of them.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, type Pattern } from "../canvas";
+import { background, hue, layout, type Pattern } from "../canvas";
 import { createSurface } from "../surface";
 
 type Shade = "darker" | "base" | "lighter" | "lightest" | "accent";
 type Move = { from: number; to: number; start: number; duration: number }; // in server time (ms)
-type Axis = "short" | "long"; // the side of the screen that something divides
+type Axis = "x" | "y"; // the direction that something divides
 type Room = {
 	type: "room";
 	shade: Shade;
@@ -49,24 +49,29 @@ type Rooms = {
 	turn: number; // counts the rooms of a spiral, to go round
 	double: boolean; // whether a symmetric plan unfolds in both directions
 	stepsLeft: number; // of holding
+	area: number; // that the plan was made for, in units of the model
 	lastStep: number; // when something was last chosen, in server time (ms)
 };
 
 const lead = 600; // how long before anything moves it's chosen, so every screen has it in time (ms)
+// These are for an area of about one phone. They grow with the area, see scaleOf.
 const minInterval = 2500; // between two movements starting, if there are already two (ms)
 const maxMoving = 3; // at once
 
-const thickness = 0.052; // of the walls, as part of the shortest side of the screen
-const wallSpeed = 42; // CSS pixels per second on a phone, on average. More on larger screens
+const thickness = 20; // of the walls, in CSS pixels
+const wallSpeed = 42; // CSS pixels per second, on average
 const sweepSpeed = 55;
-const duration = { min: 3500, max: 9000 }; // of any movement (ms)
+const duration = { min: 3500, max: 30_000 }; // of any movement (ms)
 const gapDuration = 2500; // for the wall in the middle of a mirror to come or go (ms)
 
-// The master plans on a screen like this. On other screens rooms are stretched a little.
-const model = { short: 1, long: 1.9, pixels: 400 }; // pixels is the size of 1
-const minSide = 0.19; // of any room, in the same units
+// The master plans in these units instead of pixels.
+const unit = 400; // CSS pixels, about the width of a phone
+const phoneArea = 1.9;
+const maxScale = 8; // with even more screens rooms get larger, so the plan stays small enough to send all the time
+const minSide = 0.19; // of any room
 
-// How much of a room a new one takes, and where walls can go.
+// How much of a room a new one takes, where walls can go, and how many rooms are left before it fills up again.
+// All numbers of rooms and changes are for an area of about one phone.
 const styles = {
 	golden: { parts: [0.382], walls: [0.382, 0.618], clearTo: 5 },
 	grid: { parts: [0.5, 0.333], walls: [0.333, 0.5, 0.667], clearTo: 5 },
@@ -78,11 +83,11 @@ const fullMirror = { min: 10, max: 16 }; // the same for symmetric plans, with a
 const holdSteps = { min: 7, max: 13 }; // changes while it's full
 const doubleMirrorChance = 0.6; // how often a symmetric plan unfolds in both directions
 
-// How light each shade is, to keep the whole screen about as bright. The average is on the light side, as the walls
+// How light each shade is, to keep the whole plan about as bright. The average is on the light side, as the walls
 // are dark.
 const lightness: { [shade in Shade]: number } = { darker: -1, base: 0, lighter: 1, lightest: 1.7, accent: 0 };
 const averageLightness = 0.45;
-// For a room to get it if there's none yet. It has to stay small, so once it has grown too large it gets another shade.
+// For a room to get it if there aren't enough yet, about one per phone. It has to stay small, so once it has grown too large it gets another shade.
 const accent = { chance: 0.3, maxArea: 0.24, tooLarge: 0.42 };
 const recolorTries = 4; // how many rooms it compares, to find one that improves the balance
 
@@ -98,7 +103,7 @@ const still = (value: number): Move => ({ from: value, to: value, start: 0, dura
 
 // The distance is in units of the model.
 function moveTo(from: number, to: number, distance: number, speed: number, now: number): Move {
-	const time = ((Math.abs(distance) * model.pixels) / speed) * 1000;
+	const time = ((Math.abs(distance) * unit) / speed) * 1000;
 	return {
 		from,
 		to,
@@ -107,12 +112,16 @@ function moveTo(from: number, to: number, distance: number, speed: number, now: 
 	};
 }
 
-// Along both sides of the screen, from one edge to the other.
+// From one edge to the other, in both directions.
 type Box = { [axis in Axis]: [number, number] };
-const other = (axis: Axis): Axis => (axis === "short" ? "long" : "short");
+const other = (axis: Axis): Axis => (axis === "x" ? "y" : "x");
 const lengthOf = (box: Box, axis: Axis) => box[axis][1] - box[axis][0];
-const areaOf = (box: Box) => lengthOf(box, "short") * lengthOf(box, "long");
-const wholeModel = (): Box => ({ short: [0, model.short], long: [0, model.long] });
+const areaOf = (box: Box) => lengthOf(box, "x") * lengthOf(box, "y");
+const longestAxis = (box: Box): Axis => (lengthOf(box, "x") > lengthOf(box, "y") ? "x" : "y");
+// All screens together.
+const wholeModel = (): Box => ({ x: [0, layout.bounds.width / unit], y: [0, layout.bounds.height / unit] });
+// How many phones would fit in it.
+const scaleOf = (area: number) => Math.min(Math.max(area / phoneArea, 1), maxScale);
 
 // ---- Choosing, only on the master. A step changes a copy of the plan. ----
 
@@ -159,7 +168,7 @@ function movesIn(plan: Plan): Move[] {
 }
 
 const isResting = (room: Plan, now: number): room is Room => room.type === "room" && isDone(room.sweep, now);
-const smallestSide = ({ box }: Place<Room>) => Math.min(lengthOf(box, "short"), lengthOf(box, "long"));
+const smallestSide = ({ box }: Place<Room>) => Math.min(lengthOf(box, "x"), lengthOf(box, "y"));
 const fits = (scene: Rooms) => survey(scene).rooms.every((room) => smallestSide(room) >= minSide);
 
 const reversed = (move: Move): Move => ({ ...move, from: 1 - move.from, to: 1 - move.to });
@@ -196,16 +205,17 @@ function tidy(plan: Plan, now: number): Plan {
 }
 
 const touches = (a: Box, b: Box) =>
-	(["short", "long"] as const).every((axis) => a[axis][0] < b[axis][1] + 0.01 && b[axis][0] < a[axis][1] + 0.01);
+	(["x", "y"] as const).every((axis) => a[axis][0] < b[axis][1] + 0.01 && b[axis][0] < a[axis][1] + 0.01);
 
-// A shade that differs from the rooms around it and keeps the screen about as bright as it was.
+// A shade that differs from the rooms around it and keeps the plan about as bright as it was.
 // A low cost is a good choice.
 function chooseShade(scene: Rooms, box: Box, copies: number, replaced: Room | null): { shade: Shade; cost: number } {
 	const rooms = survey(scene).rooms.filter(({ item }) => item !== replaced);
 	const area = areaOf(box) * copies;
+	const scale = scaleOf(areaOf(wholeModel()));
 	if (
 		area < accent.maxArea &&
-		rooms.every(({ item }) => item.shade !== "accent") &&
+		rooms.filter(({ item }) => item.shade === "accent").length < Math.round(scale) &&
 		replaced?.shade !== "accent" &&
 		Math.random() < accent.chance
 	) {
@@ -217,7 +227,8 @@ function chooseShade(scene: Rooms, box: Box, copies: number, replaced: Room | nu
 	const costs = options.map((shade) => {
 		const balance = Math.abs((total + area * lightness[shade]) / (covered + area) - averageLightness);
 		const same = rooms.filter((room) => room.item.shade === shade && touches(room.box, box)).length;
-		return balance * 4 + same * 0.8 + (shade === "lightest" ? area * 2 : 0) + Math.random() * 0.6;
+		// One room matters less in a larger plan, so the balance counts more.
+		return balance * 4 * scale + same * 0.8 + (shade === "lightest" ? area * 2 : 0) + Math.random() * 0.6;
 	});
 	const cost = Math.min(...costs);
 	return { shade: options[costs.indexOf(cost)], cost };
@@ -226,8 +237,7 @@ function chooseShade(scene: Rooms, box: Box, copies: number, replaced: Room | nu
 function sweepTo(room: Room, shade: Shade, box: Box, now: number) {
 	room.before = room.shade;
 	room.shade = shade;
-	room.sweepAxis =
-		Math.random() < 0.7 && lengthOf(box, "long") > lengthOf(box, "short") ? "long" : pickRandom(["short", "long"]);
+	room.sweepAxis = Math.random() < 0.7 ? longestAxis(box) : pickRandom<Axis>(["x", "y"]);
 	room.sweepBack = Math.random() < 0.5;
 	room.sweep = moveTo(0, 1, lengthOf(box, room.sweepAxis), sweepSpeed, now);
 }
@@ -255,8 +265,7 @@ function open(scene: Rooms, now: number) {
 	if (scene.style === "spiral" && !rooms.some(({ item }) => item.core)) bySize[0].item.core = true;
 	const cores = bySize.filter(({ item }) => item.core);
 	for (const { item: room, box, copies, replace } of [...cores, ...bySize]) {
-		const isLong = lengthOf(box, "long") * random(0.85, 1.15) > lengthOf(box, "short");
-		const axis: Axis = isLong ? "long" : "short";
+		const axis: Axis = lengthOf(box, "y") * random(0.85, 1.15) > lengthOf(box, "x") ? "y" : "x";
 		const part = pickRandom(styles[scene.style].parts);
 		if (lengthOf(box, axis) * Math.min(part, 1 - part) < minSide) continue;
 		// Round a spiral it's two times at the start and then two times at the end.
@@ -317,7 +326,7 @@ function slide(scene: Rooms, now: number) {
 // Squeezes the whole plan into one half, while its mirror image opens from the edge on the other side.
 function unfold(scene: Rooms, axis: Axis, now: number) {
 	const atEnd = Math.random() < 0.5;
-	const middle = moveTo(atEnd ? 1 : 0, 0.5, model[axis] / 2, wallSpeed, now);
+	const middle = moveTo(atEnd ? 1 : 0, 0.5, lengthOf(wholeModel(), axis) / 2, wallSpeed, now);
 	const gap = { from: 1, to: 0, start: middle.start + middle.duration, duration: gapDuration };
 	// The stored half is always the first one.
 	const half = atEnd ? scene.plan : mirrored(scene.plan, axis);
@@ -343,10 +352,17 @@ function takeStep(scene: Rooms, now: number): boolean {
 	const { rooms, mirrors } = survey(scene);
 	if (rooms.some((place) => isTooLarge(place, now))) return recolor(scene, now);
 	const count = rooms.reduce((sum, { copies }) => sum + copies, 0);
+	const area = areaOf(wholeModel());
+	const scale = scaleOf(area);
+	// Screens have come or gone, so it needs more or fewer rooms.
+	if (area > scene.area * 1.5 || area < scene.area / 1.5) {
+		scene.phase = area > scene.area ? "build" : "clear";
+		scene.area = area;
+	}
 
 	if (scene.phase === "clear") {
 		if (mirrors.length) return fold(scene, now) || recolor(scene, now);
-		if (count > styles[scene.style].clearTo) return close(scene, now) || recolor(scene, now);
+		if (count > styles[scene.style].clearTo * scale) return close(scene, now) || recolor(scene, now);
 		scene.phase = "build";
 		scene.turn = Math.floor(random(0, 4));
 		scene.double = Math.random() < doubleMirrorChance;
@@ -355,14 +371,14 @@ function takeStep(scene: Rooms, now: number): boolean {
 	if (scene.phase === "build") {
 		if (isSymmetric && mirrors.length < (scene.double ? 2 : 1)) {
 			if (mirrors.length && !isDone(mirrors[0].item.middle, now)) return recolor(scene, now);
-			const axis = mirrors.length ? other(mirrors[0].item.axis) : pickRandom<Axis>(["short", "long"]);
+			const axis = mirrors.length ? other(mirrors[0].item.axis) : pickRandom<Axis>(["x", "y"]);
 			return unfold(scene, axis, now) || close(scene, now) || recolor(scene, now);
 		}
 		const full = isSymmetric ? fullMirror : fullPlan;
-		const isFull = count >= random(full.min, full.max);
+		const isFull = count >= random(full.min, full.max) * scale;
 		if (!isFull && open(scene, now)) return true;
 		scene.phase = "hold";
-		scene.stepsLeft = Math.round(random(holdSteps.min, holdSteps.max));
+		scene.stepsLeft = Math.round(random(holdSteps.min, holdSteps.max) * scale);
 		for (const { item } of rooms) delete item.core;
 	}
 	if (scene.stepsLeft-- <= 0) {
@@ -378,8 +394,10 @@ let nextTry = 0;
 // Returns null if enough is moving already.
 function advance(current: Rooms, now: number): Rooms | null {
 	const moving = movesIn(current.plan).filter((move) => !isDone(move, now + lead)).length;
-	const isSoon = now < current.lastStep + (moving > 1 ? minInterval : lead);
-	if (moving >= maxMoving || isSoon) return null;
+	const scale = scaleOf(areaOf(wholeModel()));
+	const interval = minInterval / scale;
+	const isSoon = now < current.lastStep + (moving > scale ? interval : Math.min(interval, lead));
+	if (moving >= maxMoving * scale || isSoon) return null;
 	if (now < nextTry) return null;
 	const before = JSON.stringify(current);
 	const scene: Rooms = JSON.parse(before);
@@ -399,7 +417,7 @@ function start(now: number): Rooms {
 			shade: "base",
 			before: "base",
 			sweep: still(1),
-			sweepAxis: "long",
+			sweepAxis: "y",
 			sweepBack: false,
 		},
 		style: pickRandom(["golden", "grid", "spiral"]),
@@ -407,6 +425,7 @@ function start(now: number): Rooms {
 		turn: 0,
 		double: false,
 		stepsLeft: 0,
+		area: areaOf(wholeModel()),
 		lastStep: 0,
 	};
 	const warmUp = 120_000;
@@ -479,8 +498,8 @@ function fillsOfRoom(room: Room, box: Box, insets: Insets, halfWall: number, now
 		const [before, after] = insets[axis];
 		return [box[axis][0] + (before ? before * halfWall : -0.5), box[axis][1] - (after ? after * halfWall : -0.5)];
 	};
-	const floor: Box = { short: inside("short"), long: inside("long") };
-	if (lengthOf(floor, "short") <= 0 || lengthOf(floor, "long") <= 0) return [];
+	const floor: Box = { x: inside("x"), y: inside("y") };
+	if (lengthOf(floor, "x") <= 0 || lengthOf(floor, "y") <= 0) return [];
 	const swept = valueAt(room.sweep, now);
 	if (swept >= 1) return [{ box: floor, shade: room.shade }];
 	const { sweepAxis: axis, sweepBack } = room;
@@ -502,15 +521,15 @@ export const rooms: Pattern<Rooms> = {
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.darkest); // the walls
 		const context = surface.begin(view);
-		const isWide = view.width > view.height;
-		const short = Math.min(view.width, view.height);
-		const screen: Box = { short: [0, short], long: [0, Math.max(view.width, view.height)] };
-		const everywhere: Insets = { short: [1, 1], long: [1, 1] };
-		for (const { box, shade } of fillsOf(plan, screen, everywhere, (thickness * short) / 2, now)) {
-			const [x, right] = isWide ? box.long : box.short;
-			const [y, bottom] = isWide ? box.short : box.long;
+		const everything: Box = { x: [0, layout.bounds.width], y: [0, layout.bounds.height] };
+		const everywhere: Insets = { x: [1, 1], y: [1, 1] };
+		for (const { box, shade } of fillsOf(plan, everything, everywhere, thickness / 2, now)) {
+			const [left, right] = box.x;
+			const [top, bottom] = box.y;
+			if (right < view.x || left > view.x + view.width) continue;
+			if (bottom < view.y || top > view.y + view.height) continue;
 			context.fillStyle = colors[shade];
-			context.fillRect(view.x + x, view.y + y, right - x, bottom - y);
+			context.fillRect(left, top, right - left, bottom - top);
 		}
 	},
 };
