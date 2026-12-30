@@ -14,7 +14,7 @@ What this project is for and how it should feel. How the code works is in `AGENT
 - **Always moving:** something is always happening, without long pauses.
 - **Steady light:** they light the room, so the overall brightness stays about the same. Never nearly black one moment and white the next.
 - **One main colour:** mostly the central hue, with variations in brightness and slightly in hue.
-- **Groups:** screens can be grouped, and a group acts as one screen: one picture is split over it. Every group, and every screen on its own, shows the same picture around its own middle. So far only maze, marbling, lava, moons and bauhaus do this. The others should follow, and until then they are one of these:
+- **Groups:** screens can be grouped, and a group acts as one screen: one picture is split over it. Every group, and every screen on its own, shows the same picture around its own middle. So far only maze, marbling, lava, moons, bauhaus and hilbert do this. The others should follow, and until then they are one of these:
   - _Each screen:_ every screen shows its own, around its own middle. Most patterns need a visual centre, so this is fine.
   - _Across screens:_ one big picture in a shared space, where things move from one screen to the next. These are the hardest to come up with and the most special.
 - **Favourites:** wavefunction, maze and arms. Gates is good too. The rest were first demos: keep them, but don't spend much time on them.

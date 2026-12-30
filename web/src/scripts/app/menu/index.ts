@@ -105,7 +105,7 @@ function showSection(id: string) {
 		tab.tabIndex = selected ? 0 : -1;
 		find(`#section-${tab.dataset.section}`).hidden = !selected;
 	}
-	find("#pattern-picker").hidden = id === "patterns"; // the gallery already shows them all
+	find("#pattern-picker").hidden = id !== "config";
 	if (changed) sections.scrollTop = 0;
 	if (id === "config") showConfig();
 	if (id === "patterns") {

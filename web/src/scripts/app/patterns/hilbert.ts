@@ -4,10 +4,10 @@
 // refold into the next figure, the ones in the middle first. As the line gets longer it also gets thinner, so it covers
 // about the same share of the screen and never touches itself. Meanwhile, bands of colour crawl along it.
 // The view very slowly wanders over the curve, so it keeps passing new parts.
-// Every screen shows its own curve around its own middle.
+// Every group of screens shows the same curve around its own middle, and each screen draws the part it covers.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, foldSize, hue, layout, type Box, type Pattern } from "../canvas";
+import { background, foldSize, groups, hue, type Box, type Pattern } from "../canvas";
 import { createSurface } from "../surface";
 
 type Point = { x: number; y: number };
@@ -21,20 +21,20 @@ type Hilbert = {
 	duration: number; // ms
 	bands: Band[]; // along the line, over and over
 	speed: number; // of the bands, in squares per second
-	pan: Pan; // which part of the curve is in the middle of the screen, in pixels from its own middle
+	pan: Pan; // which part of the curve is in the middle of the group, in pixels from its own middle
 };
 
 // Of the coarse grid, in CSS pixels before zooming. All other distances are for that size too, as the size setting only
 // zooms out.
 const squareSize = 144;
-const order = 6; // the coarse grid has 2 ** order squares across. Enough for the largest screens at the smallest size
+const order = 6; // the coarse grid has 2 ** order squares across. Enough for groups up to 3700 CSS pixels wide at the smallest size
 const lineWidth = 0.7; // as a fraction of the distance between two parts of the line
 const pause = { min: 1500, max: 4000 }; // between figures (ms). Also gives every screen time to receive the next one
 const folding = { min: 8000, max: 13_000 }; // ms
-const lag = 7; // how much later a square refolds for every pixel from the middle (ms)
-const maxLag = 6000; // ms
+const mostLag = 7; // how much later a square refolds for every pixel from the middle (ms). Less in large groups
+const maxLag = 6000; // for the corners of the largest group (ms)
 const panSpeed = 12; // on average, in pixels per second
-const panRange = 900; // the furthest it goes to any side, in pixels. Further than that, large screens see the curve end
+const panRange = 900; // the furthest it goes to any side, in pixels. Less in large groups, or they would see the curve end
 const speeds = { min: 0.18, max: 0.3 };
 
 // The line through one square, on its own small grid. All start in the top left corner and end in the top right one,
@@ -159,12 +159,33 @@ function widthBetween(from: string, to: string, time: number) {
 // A point of the line, with how thick the line is there.
 type Vertex = Point & { width: number };
 
+// The largest group, from its middle to its sides and corners, in pixels before zooming.
+function reachOfGroups() {
+	const zoom = foldSize / squareSize;
+	const furthest = (distance: (bounds: Box) => number) =>
+		Math.max(...groups.map(({ bounds }) => distance(bounds))) / 2 / zoom;
+	return {
+		x: furthest(({ width }) => width),
+		y: furthest(({ height }) => height),
+		corner: furthest(({ width, height }) => Math.hypot(width, height)),
+	};
+}
+
+// So that refolding spreads over the whole group, however large it is.
+const lagFor = (corner: number) => Math.min(mostLag, maxLag / corner);
+
 // Every point of the line moves straight from its place in one figure to its place in the next.
-function verticesOf(index: number, { from, to, start, duration }: Hilbert, now: number, middle: Point): Vertex[] {
+function verticesOf(
+	index: number,
+	{ from, to, start, duration }: Hilbert,
+	now: number,
+	middle: Point,
+	lag: number,
+): Vertex[] {
 	const ends = lineThrough(index, to);
 	return lineThrough(index, from).map((point, i) => {
 		const end = ends[i];
-		const late = Math.min(Math.hypot(end.x - middle.x, end.y - middle.y) * lag, maxLag);
+		const late = Math.hypot(end.x - middle.x, end.y - middle.y) * lag;
 		const time = (now - start - late) / duration;
 		return { ...between(point, end, ease(time)), width: widthBetween(from, to, time) };
 	});
@@ -178,7 +199,6 @@ function draw(scene: Hilbert, now: number, view: Box) {
 	const { pan } = scene;
 	const middle = between(pan.from, pan.to, ease((now - pan.start) / pan.duration));
 	const zoom = foldSize / squareSize;
-	context.translate(view.x + view.width / 2, view.y + view.height / 2);
 	context.scale(zoom, zoom);
 	context.translate(-middle.x, -middle.y);
 	context.lineCap = "round";
@@ -195,10 +215,14 @@ function draw(scene: Hilbert, now: number, view: Box) {
 		return { color: scene.bands[0].color, rest: scene.bands[0].length }; // only after rounding errors
 	};
 
+	// Of the part of the curve that this screen looks at.
+	const viewX = middle.x + (view.x + view.width / 2) / zoom;
+	const viewY = middle.y + (view.y + view.height / 2) / zoom;
 	const isVisible = ({ x, y }: Square) =>
-		Math.abs(x - middle.x) < view.width / 2 / zoom + squareSize &&
-		Math.abs(y - middle.y) < view.height / 2 / zoom + squareSize;
-	const vertices = squares.map((square, i) => (isVisible(square) ? verticesOf(i, scene, now, middle) : null));
+		Math.abs(x - viewX) < view.width / 2 / zoom + squareSize &&
+		Math.abs(y - viewY) < view.height / 2 / zoom + squareSize;
+	const lag = lagFor(reachOfGroups().corner);
+	const vertices = squares.map((square, i) => (isVisible(square) ? verticesOf(i, scene, now, middle, lag) : null));
 
 	// Goes along the line, and starts a new stroke wherever its colour or width changes.
 	let color = "";
@@ -270,7 +294,12 @@ function nextFigure(from: string, before: string, now: number) {
 	};
 }
 
-const randomPlace = () => ({ x: random(-panRange, panRange), y: random(-panRange, panRange) });
+function randomPlace(): Point {
+	const reach = reachOfGroups();
+	const halfCurve = 2 ** (order - 1) * squareSize;
+	const place = (reach: number) => random(-1, 1) * Math.min(panRange, Math.max(halfCurve - reach, 0));
+	return { x: place(reach.x), y: place(reach.y) };
+}
 
 function nextPan(from: Point, now: number): Pan {
 	const target = randomPlace();
@@ -281,15 +310,16 @@ function nextPan(from: Point, now: number): Pan {
 	return { from, to, start: now + 600, duration: Math.max((length / panSpeed) * 1000, 5000) };
 }
 
-// How late the corners of the largest screen are.
+// How late the corners of the largest group are.
 const latest = () => {
-	const furthest = Math.max(...layout.screens.map(({ width, height }) => Math.hypot(width, height) / 2));
-	return Math.min(((furthest * squareSize) / foldSize) * lag, maxLag);
+	const { corner } = reachOfGroups();
+	return corner * lagFor(corner);
 };
 
 export const hilbert: Pattern<Hilbert> = {
 	name: "hilbert",
 	items: surface.items,
+	grouped: true,
 
 	next(current, now) {
 		if (!current) {

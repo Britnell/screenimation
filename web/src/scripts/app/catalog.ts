@@ -38,7 +38,7 @@ export const catalog: Entry[] = [
 	{ pattern: marbling, label: "Marbling", kind: "groups" },
 	{ pattern: moons, label: "Moons", kind: "groups", options: ["moonSize"] },
 	{ pattern: bauhaus, label: "Bauhaus", kind: "groups" },
-	{ pattern: hilbert, label: "Hilbert", kind: "each", options: ["foldSize"] },
+	{ pattern: hilbert, label: "Hilbert", kind: "groups", options: ["foldSize"] },
 	{ pattern: lava, label: "Lava", kind: "groups" },
 	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },

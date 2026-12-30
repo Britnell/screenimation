@@ -2,6 +2,7 @@
 // Everything that a tap on the shared canvas opens: the menu, and the view to rearrange the screens. The menu is a panel on
 // the right, that fills the whole width of a phone.
 // The scripts are in scripts/app/menu, with a file for each section. The colours are below.
+import AddPhone from "../AddPhone.astro";
 import Icon from "../Icon.astro";
 import ArrangeScreens from "./ArrangeScreens.astro";
 import ConfigSection from "./ConfigSection.astro";
@@ -49,9 +50,11 @@ const tabs = [
 				<PatternsSection />
 			</div>
 			<div id="section-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-				<SleepSection />
-				<DeviceSection />
 				<ScreensSection />
+				<DeviceSection />
+				<SleepSection />
+				<h3>Add a phone</h3>
+				<AddPhone />
 			</div>
 		</div>
 		<div id="tabs" role="tablist" aria-label="Sections">
