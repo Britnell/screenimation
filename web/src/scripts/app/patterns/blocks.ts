@@ -30,10 +30,13 @@ type Blocks = {
 };
 
 const period = 16_000; // for a wave to travel its own length (ms)
-const change = { min: 14_000, max: 20_000 }; // how long one look takes to turn into the next (ms)
-const pause = { min: 40_000, max: 60_000 }; // between changes (ms). Also gives every screen time to receive the next
+const change = { normal: 14_000, stairs: 18_000 }; // how long one look takes to turn into the next (ms). Longer to and from stairs, which tilt the most
+const pause = { min: 20_000, max: 30_000 }; // between changes (ms). Also gives every screen time to receive the next
 const slope = { min: 0.25, max: 0.45 }; // enough to always see some of the front of every column
-const illusionChance = 0.35;
+// Sorted by slope, every second shape on the way up and the others on the way down. So the ground tilts as little as
+// possible from one to the next, also from the last to the first. Stairs are the steepest.
+const order: Shape[] = ["pyramids", "valley", "diamonds", "cubes", "stairs", "ridges", "rings", "skyline"];
+const diamondsChance = 0.3; // of showing the illusion with diamonds instead of cubes
 const cubeSize = 36; // of a cube's edge, in CSS pixels at the normal size setting. The same for every shape, so the view never zooms
 const normalSize = 60; // that size setting. Others zoom in or out
 const rest = 0.75; // how strongly columns hold on to whole heights, from 0 to below 1
@@ -62,13 +65,14 @@ const ridges = {
 	slope: 0.6, // enough that the waves don't hide the rows behind them
 };
 const stairs = {
-	drop: 0.5, // how much lower each next step is, on average, in cubes
-	between: 3.2, // how much lower the next staircase is. Far more than a step, or it looks like a plain grid. In cubes
-	uneven: 0.4, // how much that differs between staircases, in cubes
-	// Every staircase has its own sine wave, which runs down it. All of these are different for each.
-	length: { min: 6, max: 15 }, // of the wave, in steps
-	period: { min: 8000, max: 15_000 }, // for the wave to travel its own length (ms)
-	steepness: { min: 0.25, max: 0.4 }, // how much it changes the drop of a step, in cubes. Less than the drop itself
+	drop: 0.4, // how much lower each next step is, on average, in cubes
+	vary: 0.08, // how much more or less that is for each staircase. With the steepest wave, steps hardly ever go up
+	between: 1.0, // how much lower the next staircase is, on average. Far more than a step, or it looks like a plain grid. In cubes
+	uneven: 0.8, // how much closer together or further apart staircases can be than that, in cubes
+	// Every staircase has its own sine wave, which runs down it, and up the ones next to it. All of these are different for each.
+	length: { min: 5, max: 11 }, // of the wave, in steps. Short enough that a staircase never seems to move as a whole
+	period: { min: 7000, max: 18_000 }, // for the wave to travel its own length (ms)
+	steepness: { min: 0.22, max: 0.34 }, // how much it changes the drop of a step, in cubes. Less than the drop itself
 };
 const valley = {
 	height: 2, // from the lowest hollow to the highest hill, in cubes. Low enough that hills never hide anything
@@ -95,7 +99,6 @@ const clamp = (value: number) => Math.min(Math.max(value, 0), 1);
 const ease = (progress: number) => (1 - Math.cos(clamp(progress) * Math.PI)) / 2;
 
 const mix = (from: number, to: number, progress: number) => from + (to - from) * progress;
-const pick = <T>(options: readonly T[]) => options[Math.floor(Math.random() * options.length)];
 
 // Always the same number from 0 to 1 for the same input. Every screen gets the same without sending it.
 function hash(a: number, b: number, c: number) {
@@ -206,15 +209,19 @@ const shapes = {
 		return (up * (height + wave * Math.sin(turns * 2 * Math.PI))) / (height + wave);
 	},
 	// Long staircases that go down to the left, each far below the one before. Every column is a step. The ground itself
-	// goes down like that (see slopesOf), and this adds the waves.
+	// goes down like that (see slopesOf), and this adds the waves and makes
+	// every staircase a bit steeper or flatter, and higher or lower.
 	stairs: (x: number, y: number, time: number, { seed }: Look) => {
-		const { uneven, length: lengths, period: periods, steepness } = stairs;
+		const { vary, uneven, length: lengths, period: periods, steepness } = stairs;
 		const chance = (i: number) => hash(x, i, seed);
 		const place = phaseOf(x, seed);
 		const length = mix(lengths.min, lengths.max, place - Math.floor(place)); // never nearly the same as the next one
 		const wave = (mix(steepness.min, steepness.max, chance(1)) * length) / (2 * Math.PI);
-		const turns = y / length - (Math.abs(time) * period) / mix(periods.min, periods.max, chance(2)) + chance(3);
-		return (uneven * chance(4) + wave * Math.sin(turns * 2 * Math.PI) + highestStairWave) / heightOfStairs;
+		const direction = x % 2 ? -1 : 1; // the opposite of the staircases next to it
+		const passed = (Math.abs(time) * period) / mix(periods.min, periods.max, chance(2));
+		const turns = y / length - passed * direction + chance(3);
+		const tilt = vary * (2 * chance(5) - 1) * y; // around the middle, so staircases drift apart towards the edges
+		return (tilt + uneven * chance(4) + wave * Math.sin(turns * 2 * Math.PI) + highestStairWave) / heightOfStairs;
 	},
 	// A regular grid of round hills with hollows in between, like an egg carton. It stands still for a while, and then
 	// all hills sink while the hollows rise, until they have swapped places.
@@ -248,18 +255,18 @@ const lengths: Partial<Record<Shape, { min: number; max: number }>> & { other: {
 	other: { min: 5, max: 9 },
 };
 
-// How much lower the next column is, down to the right (x) and down to the left (y).
+// How much lower the next column is, down to the right (x) and down to the left (y), and how much y varies.
 const slopesOf = ({ shape, slope }: Look) =>
-	shape === "stairs" ? { x: stairs.between, y: stairs.drop } : { x: slope, y: slope };
+	shape === "stairs" ? { x: stairs.between, y: stairs.drop, vary: stairs.vary } : { x: slope, y: slope, vary: 0 };
 
-function randomLook(start: number, previous?: Look): Look {
-	const isIllusion = Math.random() < illusionChance && previous?.slope !== 1;
-	const isNew = (shape: Shape) => shape !== previous?.shape;
-	if (isIllusion) return lookOf(isNew("diamonds") && Math.random() < 0.3 ? "diamonds" : "cubes", true, start);
-	// Cubes are only for the illusion.
-	const names = (Object.keys(shapes) as Shape[]).filter((name) => isNew(name) && name !== "cubes");
-	return lookOf(pick(names), false, start);
+// The look at this place in the order, which goes round and round.
+function lookAt(place: number, start: number): Look {
+	const shape = order[(place + order.length) % order.length];
+	if (shape !== "cubes") return lookOf(shape, false, start);
+	return lookOf(Math.random() < diamondsChance ? "diamonds" : "cubes", true, start); // cubes are only for the illusion
 }
+
+const placeOf = ({ shape, slope }: Look) => order.indexOf(slope === 1 ? "cubes" : shape);
 
 function heightFor(shape: Shape, isIllusion: boolean) {
 	if (shape === "pyramids") return (pyramids.steps + pyramids.stolen) * pyramids.slope + pyramids.wave;
@@ -307,11 +314,12 @@ function logShape({ from, to }: Blocks, progress: number) {
 	console.log(`blocks: ${text}`);
 }
 
-// Shows this look for a while, and then turns it into a random one.
+// Shows this look for a while, and then turns it into the next one.
 function sceneFrom(from: Look, now: number): Blocks {
 	const start = now + random(pause.min, pause.max);
-	const duration = random(change.min, change.max);
-	return { pattern: "blocks", from, to: randomLook(start + duration, from), start, duration };
+	const to = lookAt(placeOf(from) + 1, start);
+	const duration = [from.shape, to.shape].includes("stairs") ? change.stairs : change.normal;
+	return { pattern: "blocks", from, to: { ...to, start: start + duration }, start, duration };
 }
 
 export const blocks: Pattern<Blocks> = {
@@ -321,15 +329,13 @@ export const blocks: Pattern<Blocks> = {
 
 	next(current, now) {
 		if (current && now < current.start + current.duration) return null;
-		return sceneFrom(current ? current.to : randomLook(now), now);
+		return sceneFrom(current ? current.to : lookAt(Math.floor(Math.random() * order.length), now), now);
 	},
 
-	// Through the shapes in the order above, without the illusion except for cubes, which need it.
+	// Through the same order, in both directions.
 	step({ from, to, start, duration }, now, direction) {
-		const names = Object.keys(shapes) as Shape[];
-		const { shape } = now < start + duration / 2 ? from : to;
-		const next = names[(names.indexOf(shape) + direction + names.length) % names.length];
-		return sceneFrom(lookOf(next, next === "cubes", now), now);
+		const look = now < start + duration / 2 ? from : to;
+		return sceneFrom(lookAt(placeOf(look) + direction, now), now);
 	},
 
 	draw(scene, now, view) {
@@ -357,8 +363,13 @@ export const blocks: Pattern<Blocks> = {
 		const firstColumn = Math.floor(view.x / halfWidth) - 1;
 		const lastColumn = Math.ceil((view.x + view.width) / halfWidth) + 1;
 		const edges = [(firstColumn - 1) * columnStep, (lastColumn + 1) * columnStep];
-		const firstRow = Math.floor((view.y - margin - Math.max(...edges)) / rowStep);
-		const lastRow = Math.ceil((view.y + view.height + margin - Math.min(...edges)) / rowStep);
+		// Some staircases are steeper or flatter, which moves columns by up to this much for every row and column from the middle.
+		const lean = (mix(fromSlopes.vary, toSlopes.vary, progress) / 2) * size;
+		const sideLean = lean * Math.max(Math.abs(firstColumn - 1), Math.abs(lastColumn + 1));
+		const top = view.y - margin - sideLean - Math.max(...edges);
+		const bottom = view.y + view.height + margin + sideLean - Math.min(...edges);
+		const firstRow = Math.floor(top / (rowStep + Math.sign(top) * lean));
+		const lastRow = Math.ceil(bottom / (rowStep - Math.sign(bottom) * lean));
 
 		const heightOf = (row: number, column: number) => {
 			const x = (row + column) / 2;
