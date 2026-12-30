@@ -21,8 +21,7 @@ export type Layout = {
 export type Group = { screens: (Box & { id: string })[]; bounds: Box };
 
 // The random choices of a pattern, shared with every screen. Each pattern adds its own.
-// Screens fade to a new scene if its cut is another one. It goes up when someone steps through a pattern, or when the
-// pattern itself wants a fade.
+// The cut goes up when someone steps through a pattern, and then screens fade to the new scene.
 type Scene = { pattern: string; cut?: number };
 export type Pattern<S extends Scene> = {
 	name: S["pattern"]; // also how the server and the menu refer to it
@@ -413,7 +412,7 @@ export function play(all: Pattern<any>[]) {
 		if (isMaster && layout.screens.length) {
 			const current = find(pattern);
 			const next = current?.next(scene, now);
-			if (next) scene = { cut: scene?.cut, ...next };
+			if (next) scene = { ...next, cut: scene?.cut };
 			// Some scenes last for minutes. Sending them again shows the server that the master still works.
 			if (next || (current && scene && performance.now() > sentAt + resendInterval)) {
 				socket.emit("scene", scene, run);

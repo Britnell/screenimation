@@ -1,8 +1,8 @@
 // A city of square columns seen from above, which fills the whole group of screens. They slowly rise and sink in waves,
 // or form stairs, pyramids or a skyline, and turn from one into the other. Columns rest for a moment at whole heights,
 // so their edges line up into larger shapes.
-// All shapes have the same grid, and most have flat ground. Ridges, stairs and cubes go down towards the viewer. For cubes every face
-// has the same size then. That's the old illusion where you can't tell which corners point towards you and which away.
+// Sometimes the ground tilts until every face has the same size. Then it's the old illusion of stacked cubes, where
+// you can't tell which corners point towards you and which away.
 // Here and there a small accent opens on the top of a column and closes again.
 // Every group of screens shows the same city around its own middle, and each screen draws the part it covers.
 import paper from "paper";
@@ -18,6 +18,7 @@ type Look = {
 	length: number; // from one top to the next, in columns
 	direction: number; // 1 travels outwards or down, -1 inwards or up
 	seed: number; // for the skyline
+	slope: number; // how much lower each next column towards the viewer is. Stairs have their own
 	start: number; // when it's completely there, in server time (ms)
 };
 type Blocks = {
@@ -25,13 +26,14 @@ type Blocks = {
 	from: Look;
 	to: Look;
 	start: number; // of the change, in server time (ms)
-	duration: number; // ms. 0 for a fade, which starts with the next scene
-	cut?: number; // see canvas.ts
+	duration: number; // ms
 };
 
 const period = 16_000; // for a wave to travel its own length (ms)
 const change = { min: 14_000, max: 20_000 }; // how long one look takes to turn into the next (ms)
 const pause = { min: 40_000, max: 60_000 }; // between changes (ms). Also gives every screen time to receive the next
+const slope = { min: 0.25, max: 0.45 }; // enough to always see some of the front of every column
+const illusionChance = 0.35;
 const cubeSize = 36; // of a cube's edge, in CSS pixels at the normal size setting. The same for every shape, so the view never zooms
 const normalSize = 60; // that size setting. Others zoom in or out
 const rest = 0.75; // how strongly columns hold on to whole heights, from 0 to below 1
@@ -71,6 +73,7 @@ const stairs = {
 const valley = {
 	height: 2, // from the lowest hollow to the highest hill, in cubes. Low enough that hills never hide anything
 	length: 8, // from one hill to the next, in columns
+	slope: 0.3,
 	hold: 6000, // how long hills and hollows stay (ms)
 	move: 6000, // how long they take to swap places (ms)
 };
@@ -228,7 +231,7 @@ const shapes = {
 	skyline: (x: number, y: number, time: number, { seed, height }: Look) =>
 		floorsAt(x, y, Math.abs(time) * period, seed) / height,
 	// Every third column rises by one cube, then the next third, then the rest, and then they sink in the same order.
-	// Every step turns some of the cubes inside out. See cubeSteps for
+	// With the illusion, every step turns some of the cubes inside out. See cubeSteps for
 	// the timing.
 	cubes: (x: number, y: number, time: number) => {
 		const turn = (((x - y) % 3) + 3) % 3;
@@ -245,38 +248,42 @@ const lengths: Partial<Record<Shape, { min: number; max: number }>> & { other: {
 	other: { min: 5, max: 9 },
 };
 
-// How much lower the next column is, down to the right (x) and down to the left (y). Flat for most. Turning
-// one slope into another would seem to tilt the whole view, so then screens fade instead.
-function slopesOf({ shape }: Look) {
-	if (shape === "stairs") return { x: stairs.between, y: stairs.drop };
-	if (shape === "cubes") return { x: 1, y: 1 };
-	if (shape === "ridges") return { x: ridges.slope, y: ridges.slope };
-	return { x: 0, y: 0 };
+// How much lower the next column is, down to the right (x) and down to the left (y).
+const slopesOf = ({ shape, slope }: Look) =>
+	shape === "stairs" ? { x: stairs.between, y: stairs.drop } : { x: slope, y: slope };
+
+function randomLook(start: number, previous?: Look): Look {
+	const isIllusion = Math.random() < illusionChance && previous?.slope !== 1;
+	const isNew = (shape: Shape) => shape !== previous?.shape;
+	if (isIllusion) return lookOf(isNew("diamonds") && Math.random() < 0.3 ? "diamonds" : "cubes", true, start);
+	// Cubes are only for the illusion.
+	const names = (Object.keys(shapes) as Shape[]).filter((name) => isNew(name) && name !== "cubes");
+	return lookOf(pick(names), false, start);
 }
 
-function randomLook(previous?: Look, start = 0): Look {
-	const names = (Object.keys(shapes) as Shape[]).filter((name) => name !== previous?.shape);
-	return lookOf(pick(names), start);
-}
-
-function heightFor(shape: Shape) {
+function heightFor(shape: Shape, isIllusion: boolean) {
 	if (shape === "pyramids") return (pyramids.steps + pyramids.stolen) * pyramids.slope + pyramids.wave;
 	if (shape === "skyline") return skyline.height;
 	if (shape === "ridges") return ridges.height + ridges.wave;
 	if (shape === "stairs") return heightOfStairs;
 	if (shape === "valley") return valley.height;
-	if (shape === "cubes") return 1;
+	if (isIllusion) return 1;
 	return Math.round(random(shape === "rings" ? 3 : 2, 4));
 }
 
-function lookOf(shape: Shape, start: number): Look {
+function lookOf(shape: Shape, isIllusion: boolean, start: number): Look {
+	let ownSlope = random(slope.min, slope.max);
+	if (["skyline", "pyramids"].includes(shape)) ownSlope = 0; // so roofs, steps and the ground are flat
+	if (shape === "valley") ownSlope = valley.slope;
+	if (shape === "ridges") ownSlope = ridges.slope;
 	const { min, max } = lengths[shape] ?? lengths.other;
 	return {
 		shape,
-		height: heightFor(shape),
+		height: heightFor(shape, isIllusion),
 		length: Math.round(random(min, max)),
 		direction: Math.random() < 0.5 ? -1 : 1,
 		seed: Math.floor(Math.random() * 1000),
+		slope: isIllusion ? 1 : ownSlope,
 		start,
 	};
 }
@@ -293,7 +300,8 @@ function heightAt(look: Look, x: number, y: number, now: number) {
 // Logs the shape whenever it starts or stops changing, to see which one is which.
 let logged = "";
 function logShape({ from, to }: Blocks, progress: number) {
-	const text = progress <= 0 ? from.shape : progress >= 1 ? to.shape : `${from.shape} → ${to.shape}`;
+	const name = ({ shape, slope }: Look) => (slope === 1 ? `${shape} (illusion)` : shape);
+	const text = progress <= 0 ? name(from) : progress >= 1 ? name(to) : `${name(from)} → ${name(to)}`;
 	if (text === logged) return;
 	logged = text;
 	console.log(`blocks: ${text}`);
@@ -302,10 +310,8 @@ function logShape({ from, to }: Blocks, progress: number) {
 // Shows this look for a while, and then turns it into a random one.
 function sceneFrom(from: Look, now: number): Blocks {
 	const start = now + random(pause.min, pause.max);
-	const to = randomLook(from);
-	const [a, b] = [slopesOf(from), slopesOf(to)];
-	const duration = a.x === b.x && a.y === b.y ? random(change.min, change.max) : 0;
-	return { pattern: "blocks", from, to: { ...to, start: start + duration }, start, duration };
+	const duration = random(change.min, change.max);
+	return { pattern: "blocks", from, to: randomLook(start + duration, from), start, duration };
 }
 
 export const blocks: Pattern<Blocks> = {
@@ -315,17 +321,15 @@ export const blocks: Pattern<Blocks> = {
 
 	next(current, now) {
 		if (current && now < current.start + current.duration) return null;
-		if (!current) return sceneFrom(randomLook(undefined, now), now);
-		if (current.duration) return sceneFrom(current.to, now);
-		return { ...sceneFrom({ ...current.to, start: now }, now), cut: (current.cut ?? 0) + 1 };
+		return sceneFrom(current ? current.to : randomLook(now), now);
 	},
 
-	// Through the shapes in the order above.
+	// Through the shapes in the order above, without the illusion except for cubes, which need it.
 	step({ from, to, start, duration }, now, direction) {
 		const names = Object.keys(shapes) as Shape[];
-		const { shape } = !duration || now < start + duration / 2 ? from : to;
+		const { shape } = now < start + duration / 2 ? from : to;
 		const next = names[(names.indexOf(shape) + direction + names.length) % names.length];
-		return sceneFrom(lookOf(next, now), now);
+		return sceneFrom(lookOf(next, next === "cubes", now), now);
 	},
 
 	draw(scene, now, view) {
@@ -333,7 +337,7 @@ export const blocks: Pattern<Blocks> = {
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.base);
 		const context = surface.begin(view);
-		const progress = duration ? ease((now - start) / duration) : 0;
+		const progress = ease((now - start) / duration);
 		logShape(scene, progress);
 		const size = cubeSize * (blockSize / normalSize);
 		const fromSlopes = slopesOf(from);
