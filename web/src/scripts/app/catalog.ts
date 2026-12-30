@@ -1,6 +1,7 @@
 // Every pattern, in the order of the menu. To add one, put its file in ./patterns and add it here.
 import type { Pattern } from "./canvas";
 import { arms } from "./patterns/arms";
+import { bauhaus } from "./patterns/bauhaus";
 import { blocks } from "./patterns/blocks";
 import { curtain } from "./patterns/curtain";
 import { gates } from "./patterns/gates";
@@ -13,7 +14,6 @@ import { maze } from "./patterns/maze";
 import { metro } from "./patterns/metro";
 import { moons } from "./patterns/moons";
 import { ripples } from "./patterns/ripples";
-import { rooms } from "./patterns/rooms";
 import { stars } from "./patterns/stars";
 import { sunflower } from "./patterns/sunflower";
 import { tile } from "./patterns/tile";
@@ -36,11 +36,11 @@ export const catalog: Entry[] = [
 	{ pattern: wavefunction, label: "Wavefunction", kind: "across", options: ["drawing", "pixelSize"] },
 	{ pattern: marbling, label: "Marbling", kind: "across" },
 	{ pattern: moons, label: "Moons", kind: "each", options: ["moonSize"] },
+	{ pattern: bauhaus, label: "Bauhaus", kind: "across" },
 	{ pattern: hilbert, label: "Hilbert", kind: "each", options: ["foldSize"] },
 	{ pattern: lava, label: "Lava", kind: "across" },
 	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
-	{ pattern: rooms, label: "Rooms", kind: "across" },
 	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },
 	{ pattern: stars, label: "Stars", kind: "each" },
 	{ pattern: blocks, label: "Blocks", kind: "each" },
