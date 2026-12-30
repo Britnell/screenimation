@@ -213,8 +213,8 @@ function onSwipe(element: HTMLElement, start: (target: HTMLElement) => ((directi
 	);
 }
 
-// Up or down closes the menu, as phones have little space next to it to tap. Where the content can still scroll that
-// way, it scrolls instead. Sliders are left alone.
+// A swipe in any direction closes the menu, as phones have little space next to it to tap. Where the content can still
+// scroll that way, it scrolls instead. Sliders are left alone.
 onSwipe(menu, (target) => {
 	if (target.closest("input")) return;
 	const { scrollTop, clientHeight, scrollHeight } = sections;
@@ -222,8 +222,8 @@ onSwipe(menu, (target) => {
 	const canClose = {
 		up: !scrolls || scrollTop + clientHeight >= scrollHeight - 1,
 		down: !scrolls || scrollTop <= 0,
-		left: false,
-		right: false,
+		left: true,
+		right: true,
 	};
 	return (direction) => canClose[direction] && closeMenu();
 });

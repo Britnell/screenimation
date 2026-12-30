@@ -18,7 +18,7 @@ pnpm workspace, TypeScript, runs only on the local network.
 All phones together act as windows onto one big picture, and each phone draws only the part it covers. What it's for and how it should feel is in `SPEC.md`: read that before making or changing an animation.
 
 - **Coordinates:** all screens share one coordinate system, in CSS pixels with y down. Each screen has a position in it, set by dragging the screens in the menu (tap any screen to open it). A phone shifts its drawing by its own position, so a shape can move from one screen to the next.
-- **Sync:** every phone runs the same animation code. The server picks one screen as the master, which makes the random choices (e.g. where a ripple starts, and when). The server passes those on to all screens, never images or frames.
+- **Sync:** every phone runs the same animation code. The server picks the fastest screen as the master, which makes the random choices (e.g. where a ripple starts, and when). The server passes those on to all screens, never images or frames.
 - **Timing:** each phone works out what to draw from those choices and the server's clock, not from its previous frame, so slow phones stay in sync.
 - **Changing pattern:** a copy of the last frame fades out on top of the new pattern, so only one is ever drawn.
 - **Settings:** any screen can change them, for all screens. The server saves them in `server/state.json` (not in git), with the drawing and the positions of the screens.
@@ -27,13 +27,14 @@ All phones together act as windows onto one big picture, and each phone draws on
 Where things are, in `web/src/scripts/` unless noted:
 
 - `app/canvas.ts`: connection, clock, state, and playing the patterns.
+- `app/speed.ts`: measures how fast the device is, once per page load, for choosing the master.
 - `app/patterns/`: one file per pattern. `app/catalog.ts` lists them, for the menu and shuffle.
 - `app/settings.ts`: all settings. The server imports it too, so it can't use the browser.
 - `app/colorModes.ts`: own colour and daylight. `color.ts`: `palette()`, the colours that patterns draw with. A hue is a position on a wheel with visually equal steps, not an HSL hue, so always draw with `palette()` or `toCss()`.
 - `perception.ts`: the maths behind that, in OKLCH. Not with CSS `oklch()`, which old phones may not support.
 - `app/drift.ts`: slow random drifts and a grid they can skew, shared by arms and moons.
 - `app/surface.ts`: for patterns that draw with plain canvas functions, which is faster with many shapes.
-- `app/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right, almost full screen on phones. The playback buttons are always at the top, with a dropdown of the patterns below them (not in the Patterns tab). There are three tabs: Config (colour, size, brightness, drawings), Patterns (the gallery and shuffle) and Settings (sleep, this device, screens). Rearranging the screens has its own full-screen view. The interface is always grey, light or dark like the device's theme (colours in `Menu.astro`). Only the preview pictures and the colour slider show colour.
+- `app/menu/`: the menu's behaviour. Its markup and styles are in `web/src/components/menu/`. A tap opens the menu on the right, almost the full width of a phone but not the full height; a swipe in any direction closes it. The playback buttons are always at the top, with a dropdown of the patterns below them (not in the Patterns tab). There are three tabs: Config (colour, size, brightness, drawings), Patterns (the gallery and shuffle) and Settings (sleep, this device, screens). Rearranging the screens has its own full-screen view. The interface is always grey, light or dark like the device's theme (colours in `Menu.astro`). Only the preview pictures and the colour slider show colour.
 - `server/app.ts`: the server's side, with the master and shuffle.
 
 To add a pattern: write its file, add it to `catalog.ts`, and put a small greyscale preview in `web/public/previews/<name>`, like the others. Without a preview the menu shows a gradient.

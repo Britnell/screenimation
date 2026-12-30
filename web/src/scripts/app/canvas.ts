@@ -7,6 +7,7 @@ import { setTone } from "../color";
 import { currentColor, sleepBrightness } from "./colorModes";
 import type { Drawing } from "./drawing";
 import { defaultSettings, type Settings } from "./settings";
+import { measureSpeed } from "./speed";
 import { loadDrawing } from "./storage";
 
 // Top left corner and size, in CSS pixels of the shared canvas.
@@ -114,6 +115,8 @@ window.setInterval(() => {
 const tab = sessionStorage.getItem("tab") ?? Math.random().toString(36).slice(2);
 sessionStorage.setItem("tab", tab);
 
+let speed = 0; // of this device. Measured once per page load, and sent again with every connection
+
 function register() {
 	// Hidden pages stop animating, so they can't be the master.
 	if (!socket.connected || clockOffset === null || document.hidden) return;
@@ -121,11 +124,19 @@ function register() {
 		width: window.innerWidth,
 		height: window.innerHeight,
 		tab,
+		speed,
 		patterns: patterns.map(({ name }) => name), // for shuffle
 	});
 	// The server forgets this when a screen leaves.
 	if (wantsNumbers) socket.emit("identify", true);
 }
+
+measureSpeed()
+	.then((value) => {
+		speed = value;
+		register();
+	})
+	.catch(console.warn); // it can still be the master if there's no other
 
 async function join() {
 	await syncClock();

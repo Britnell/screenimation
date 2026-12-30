@@ -11,6 +11,7 @@ type Screen = Size & Position;
 const maxSilence = 120_000; // ms
 const maxSavedPositions = 100; // every new tab adds one
 const maxHistory = 100; // patterns
+const minLead = 1.2; // how much faster a screen has to be to take over, as measurements vary
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isPosition = (value: unknown): value is Position =>
@@ -62,6 +63,7 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
   // The drawing for the wavefunction animation. Until someone chooses or edits one, screens use the default one.
   let drawing: unknown = isObject(saved.drawing) && Array.isArray(saved.drawing.shades) ? saved.drawing : null;
 
+  const speeds = new Map<string, number>(); // of each screen, measured by itself. 0 until it has
   let master: string | undefined;
   // Screens that were master but sent nothing, like a frozen phone or an outdated page.
   const stalled = new Set<string>();
@@ -113,16 +115,14 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     app.emit("layout", { screens: list, bounds, center: center ?? middle });
   }
 
-  // The largest screen is the master, because it's probably the fastest device.
+  // The fastest screen is the master, because some patterns take a lot of calculation.
   function updateMaster() {
-    const area = (id: string) => screens.get(id)!.width * screens.get(id)!.height;
     // If nobody else is left, give them all another chance.
     if ([...screens.keys()].every((id) => stalled.has(id))) stalled.clear();
     if (!master || !screens.has(master) || stalled.has(master)) master = undefined;
-    for (const id of screens.keys()) {
-      if (stalled.has(id)) continue;
-      if (!master || area(id) > area(master)) master = id;
-    }
+    const speed = (id: string) => speeds.get(id) ?? 0;
+    const [fastest] = [...screens.keys()].filter((id) => !stalled.has(id)).sort((a, b) => speed(b) - speed(a));
+    if (!master || speed(fastest) > speed(master) * minLead) master = fastest;
     // Masters send something at least every 20 seconds, so after a longer silence this computer has been asleep.
     if (scene && (!master || Date.now() - sceneTime > maxSilence)) startRun();
     // For daylight, how many minutes the server's time zone is ahead of UTC.
@@ -225,19 +225,23 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     // Screens use this to work out how far their clock is from the server's.
     socket.on("time", (reply: (time: number) => void) => reply(Date.now()));
 
-    // Sent on joining and again whenever the screen size changes.
-    socket.on("register", ({ width, height, tab, patterns: names }: Size & { tab: string; patterns?: unknown }) => {
-      if (isStrings(names)) patterns = names;
-      // A saved pattern may no longer exist. If there's a scene, then the master does know it.
-      if (!scene && patterns.length && !patterns.includes(pattern)) show(patterns[0]);
-      // After a lost connection, the old one can seem alive for a while. It can't be the master.
-      for (const [id, other] of tabs) if (other === tab && id !== socket.id) stalled.add(id);
-      tabs.set(socket.id, tab);
-      const { x, y } = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
-      place(socket.id, { x, y, width, height });
-      updateMaster();
-      socket.emit("identify", identifying.size > 0);
-    });
+    // Sent on joining and again whenever the screen size changes or the speed is known.
+    socket.on(
+      "register",
+      ({ width, height, tab, speed, patterns: names }: Size & { tab: string; speed?: unknown; patterns?: unknown }) => {
+        speeds.set(socket.id, typeof speed === "number" && Number.isFinite(speed) ? speed : 0);
+        if (isStrings(names)) patterns = names;
+        // A saved pattern may no longer exist. If there's a scene, then the master does know it.
+        if (!scene && patterns.length && !patterns.includes(pattern)) show(patterns[0]);
+        // After a lost connection, the old one can seem alive for a while. It can't be the master.
+        for (const [id, other] of tabs) if (other === tab && id !== socket.id) stalled.add(id);
+        tabs.set(socket.id, tab);
+        const { x, y } = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
+        place(socket.id, { x, y, width, height });
+        updateMaster();
+        socket.emit("identify", identifying.size > 0);
+      },
+    );
 
     socket.on("identify", (on: unknown) => setIdentifying(socket.id, on === true));
 
@@ -297,6 +301,7 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
       setIdentifying(socket.id, false);
       if (!screens.delete(socket.id)) return;
       tabs.delete(socket.id);
+      speeds.delete(socket.id);
       stalled.delete(socket.id);
       updateMaster();
     }
