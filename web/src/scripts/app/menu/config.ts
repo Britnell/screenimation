@@ -16,6 +16,7 @@ const sizes = {
 	tileSize: { min: 80, max: 400, step: 10 },
 	foldSize: { min: 58, max: 72, step: 2 },
 	moonSize: { min: 55, max: 110, step: 5 },
+	blockSize: { min: 30, max: 110, step: 5 },
 };
 type SizeName = keyof typeof sizes;
 let sizeName: SizeName | undefined; // of the current pattern, if it has one

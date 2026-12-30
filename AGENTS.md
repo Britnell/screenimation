@@ -18,10 +18,11 @@ pnpm workspace, TypeScript, runs only on the local network.
 All phones together act as windows onto one big picture, and each phone draws only the part it covers. What it's for and how it should feel is in `SPEC.md`: read that before making or changing an animation.
 
 - **Coordinates:** all screens share one coordinate system, in CSS pixels with y down. Each screen has a position in it, set by dragging the screens in the menu (tap any screen to open it). A phone shifts its drawing by its own position, so a shape can move from one screen to the next.
-- **Groups:** screens can be grouped in the rearranging view, and act as one screen then. Patterns with `grouped: true` (so far maze, marbling, lava, moons, bauhaus and hilbert) use `groups` instead of `layout`: 0, 0 is the middle of the group, and every group shows the same picture. The other patterns ignore groups. The server remembers the group of each browser tab, with its position.
+- **Groups:** screens can be grouped in the rearranging view, and act as one screen then. Patterns with `grouped: true` (so far maze, marbling, lava, moons, bauhaus, hilbert and blocks) use `groups` instead of `layout`: 0, 0 is the middle of the group, and every group shows the same picture. The other patterns ignore groups. The server remembers the group of each browser tab, with its position.
 - **Sync:** every phone runs the same animation code. The server picks the fastest screen as the master, which makes the random choices (e.g. where a ripple starts, and when). The server passes those on to all screens, never images or frames.
 - **Timing:** each phone works out what to draw from those choices and the server's clock, not from its previous frame, so slow phones stay in sync.
 - **Changing pattern:** a copy of the last frame fades out on top of the new pattern, so only one is ever drawn.
+- **Stepping:** the left and right arrow keys go through the looks within a pattern, if it has a `step` function (so far only blocks). The master chooses the next look, and all screens fade to it.
 - **Settings:** any screen can change them, for all screens. The server saves them in `server/state.json` (not in git), with the drawing, the groups and the positions of the screens.
 - **Not built yet:** correcting for screens with different pixel densities.
 

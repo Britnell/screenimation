@@ -21,7 +21,9 @@ export type Layout = {
 export type Group = { screens: (Box & { id: string })[]; bounds: Box };
 
 // The random choices of a pattern, shared with every screen. Each pattern adds its own.
-type Scene = { pattern: string };
+// Screens fade to a new scene if its cut is another one. It goes up when someone steps through a pattern, or when the
+// pattern itself wants a fade.
+type Scene = { pattern: string; cut?: number };
 export type Pattern<S extends Scene> = {
 	name: S["pattern"]; // also how the server and the menu refer to it
 	// Everything it draws, except the background. Only visible while the pattern is showing.
@@ -32,6 +34,8 @@ export type Pattern<S extends Scene> = {
 	grouped?: true;
 	// Master only, every frame: the next scene, or null to keep the current one.
 	next(current: S | null, now: number): S | null;
+	// Master only, when someone presses an arrow key: the scene to fade to, for patterns with several looks.
+	step?(current: S, now: number, direction: 1 | -1): S;
 	// Draws in the coordinates above. The view is the part this screen looks at.
 	draw(scene: S, now: number, view: Box): void;
 };
@@ -79,6 +83,7 @@ export let pixelSize = settings.pixelSize;
 export let tileSize = settings.tileSize;
 export let foldSize = settings.foldSize;
 export let moonSize = settings.moonSize;
+export let blockSize = settings.blockSize;
 
 // What the menu can listen for. Changes with every frame, such as the hue in daylight, aren't included.
 export type Change = "settings" | "pattern" | "drawing" | "layout" | "identify" | "connection";
@@ -195,6 +200,14 @@ socket.on("pattern", setPattern);
 socket.on("scene", (value: Scene, sceneRun: number) => {
 	if (sceneRun === run) scene = value;
 });
+// Only the master gets this.
+socket.on("step", (direction: 1 | -1) => {
+	if (!isMaster || !scene || clockOffset === null) return;
+	const next = patterns.find(({ name }) => name === pattern)?.step?.(scene, serverTime(), direction);
+	if (!next) return;
+	scene = { ...next, cut: (scene.cut ?? 0) + 1 };
+	socket.emit("scene", scene, run);
+});
 socket.on("settings", (value: Settings) => {
 	received = value;
 	setSettings(value);
@@ -239,7 +252,7 @@ function setPattern(value: string, newRun: number) {
 
 function setSettings(value: Settings) {
 	settings = { ...value, ...unconfirmed };
-	({ mazeSize, gridSize, pixelSize, tileSize, foldSize, moonSize } = settings);
+	({ mazeSize, gridSize, pixelSize, tileSize, foldSize, moonSize, blockSize } = settings);
 	notify("settings");
 }
 
@@ -290,6 +303,9 @@ export const choosePattern = (name: string) => socket.emit("pattern", name);
 
 // Back to the pattern that was playing before. The server remembers them, as shuffle and other screens choose too.
 export const playPrevious = () => socket.emit("previous");
+
+// To the next or previous look within the current pattern, if it has several.
+export const stepPattern = (direction: 1 | -1) => socket.emit("step", direction);
 
 // Shows this drawing on every screen, this one too. Tile picks it up by itself. Any other pattern makes way for
 // wavefunction.
@@ -397,7 +413,7 @@ export function play(all: Pattern<any>[]) {
 		if (isMaster && layout.screens.length) {
 			const current = find(pattern);
 			const next = current?.next(scene, now);
-			if (next) scene = next;
+			if (next) scene = { cut: scene?.cut, ...next };
 			// Some scenes last for minutes. Sending them again shows the server that the master still works.
 			if (next || (current && scene && performance.now() > sentAt + resendInterval)) {
 				socket.emit("scene", scene, run);
@@ -417,7 +433,7 @@ export function play(all: Pattern<any>[]) {
 		}
 		updateFade();
 		if (scene) {
-			if (shown && shown.run !== run) startFade();
+			if (shown && (shown.run !== run || shown.scene.cut !== scene.cut)) startFade();
 			shown = { scene, run };
 		}
 		if (!shown) return;

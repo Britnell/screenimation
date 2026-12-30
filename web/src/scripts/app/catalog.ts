@@ -14,7 +14,6 @@ import { maze } from "./patterns/maze";
 import { metro } from "./patterns/metro";
 import { moons } from "./patterns/moons";
 import { ripples } from "./patterns/ripples";
-import { stars } from "./patterns/stars";
 import { sunflower } from "./patterns/sunflower";
 import { tile } from "./patterns/tile";
 import { tracks } from "./patterns/tracks";
@@ -28,7 +27,9 @@ export type Entry = {
 	// "each": every screen shows its own, around its own middle. "across": one big picture over all screens.
 	// "groups": one picture over the screens of a group, and the same one for every group. All should become this.
 	kind: "each" | "across" | "groups";
-	options?: ("mazeSize" | "gridSize" | "pixelSize" | "tileSize" | "foldSize" | "moonSize" | "drawing")[]; // settings that only matter for this pattern. At most one size
+	options?: (
+		"mazeSize" | "gridSize" | "pixelSize" | "tileSize" | "foldSize" | "moonSize" | "blockSize" | "drawing"
+	)[]; // settings that only matter for this pattern. At most one size
 };
 
 export const catalog: Entry[] = [
@@ -43,8 +44,7 @@ export const catalog: Entry[] = [
 	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
 	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },
-	{ pattern: stars, label: "Stars", kind: "each" },
-	{ pattern: blocks, label: "Blocks", kind: "each" },
+	{ pattern: blocks, label: "Blocks", kind: "groups", options: ["blockSize"] },
 	{ pattern: weave, label: "Weave", kind: "each" },
 	{ pattern: koi, label: "Koi", kind: "across" },
 	{ pattern: gears, label: "Gears", kind: "across" },

@@ -1,13 +1,13 @@
-// A city of square columns seen from above, which fills the screen. They slowly rise and sink in rings, pyramids,
-// stairs and symmetrical skylines, that keep travelling and turn into each other. Columns rest for a moment at
-// whole heights, so their edges line up into larger shapes.
-// Sometimes the ground tilts until every face has the same size. Then it's the old illusion of stacked cubes, where
-// you can't tell which corners point towards you and which away.
+// A city of square columns seen from above, which fills the whole group of screens. They slowly rise and sink in waves,
+// or form stairs, pyramids or a skyline, and turn from one into the other. Columns rest for a moment at whole heights,
+// so their edges line up into larger shapes.
+// All shapes have the same grid, and most have flat ground. Ridges, stairs and cubes go down towards the viewer. For cubes every face
+// has the same size then. That's the old illusion where you can't tell which corners point towards you and which away.
 // Here and there a small accent opens on the top of a column and closes again.
-// Every screen shows its own city around its own middle.
+// Every group of screens shows the same city around its own middle, and each screen draws the part it covers.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, type Pattern } from "../canvas";
+import { background, blockSize, hue, type Pattern } from "../canvas";
 import { createSurface } from "../surface";
 
 // All heights are in cubes: 1 is as high as a column is wide.
@@ -18,24 +18,69 @@ type Look = {
 	length: number; // from one top to the next, in columns
 	direction: number; // 1 travels outwards or down, -1 inwards or up
 	seed: number; // for the skyline
-	slope: number; // how much lower each next row towards the viewer is
-	size: number; // of a cube's edge, in CSS pixels
+	start: number; // when it's completely there, in server time (ms)
 };
 type Blocks = {
 	pattern: "blocks";
 	from: Look;
 	to: Look;
 	start: number; // of the change, in server time (ms)
-	duration: number; // ms
+	duration: number; // ms. 0 for a fade, which starts with the next scene
+	cut?: number; // see canvas.ts
 };
 
 const period = 16_000; // for a wave to travel its own length (ms)
 const change = { min: 14_000, max: 20_000 }; // how long one look takes to turn into the next (ms)
-const pause = { min: 12_000, max: 22_000 }; // between changes (ms). Also gives every screen time to receive the next
-const cubeSize = { min: 50, max: 72 }; // CSS pixels
-const slope = { min: 0.25, max: 0.45 }; // enough to always see some of the front of every column
-const illusionChance = 0.35;
+const pause = { min: 40_000, max: 60_000 }; // between changes (ms). Also gives every screen time to receive the next
+const cubeSize = 36; // of a cube's edge, in CSS pixels at the normal size setting. The same for every shape, so the view never zooms
+const normalSize = 60; // that size setting. Others zoom in or out
 const rest = 0.75; // how strongly columns hold on to whole heights, from 0 to below 1
+const cubes = { move: 4400, hold: 2500 }; // for every step of the cubes shape, and how long larger shapes stay (ms)
+const pyramids = {
+	steps: 4, // of each pyramid, when all are equally large
+	slope: 1, // how high a step is, in cubes. Just low enough that they don't hide those behind them
+	spacing: 8, // from the middle of one to the next, in columns. Leaves one column of ground in between
+	// A sine wave runs through the rings of each pyramid. Low enough that a ring is always higher than the one around it.
+	wave: 0.4, // how much higher and lower it makes them, in cubes
+	period: { min: 8000, max: 13_000 }, // for a ring to go up and down once (ms)
+	shift: 0.18, // how far each next ring is behind, in waves
+	// Every other pyramid in every other row grows by a ring, and then by another, while all those around it lose as many.
+	// So there's always one small one between two large ones. Then it gives them back. All times in ms.
+	stolen: 2, // rings, at most
+	move: 2700, // for one ring to come or go
+	rest: 1000, // after every ring
+	stay: 2800, // when all are equally large, and when the large ones are largest
+};
+const ridges = {
+	side: 5, // from a valley up to the ridge, and the same down again, in columns
+	height: 2.6, // of a ridge above the valleys, on average, in cubes
+	wave: 1.2, // how much higher and lower the waves make it, in cubes
+	length: 16, // of a wave, in rows
+	period: 12_000, // for a wave to travel its own length (ms)
+	slope: 0.6, // enough that the waves don't hide the rows behind them
+};
+const stairs = {
+	drop: 0.5, // how much lower each next step is, on average, in cubes
+	between: 3.2, // how much lower the next staircase is. Far more than a step, or it looks like a plain grid. In cubes
+	uneven: 0.4, // how much that differs between staircases, in cubes
+	// Every staircase has its own sine wave, which runs down it. All of these are different for each.
+	length: { min: 6, max: 15 }, // of the wave, in steps
+	period: { min: 8000, max: 15_000 }, // for the wave to travel its own length (ms)
+	steepness: { min: 0.25, max: 0.4 }, // how much it changes the drop of a step, in cubes. Less than the drop itself
+};
+const valley = {
+	height: 2, // from the lowest hollow to the highest hill, in cubes. Low enough that hills never hide anything
+	length: 8, // from one hill to the next, in columns
+	hold: 6000, // how long hills and hollows stay (ms)
+	move: 6000, // how long they take to swap places (ms)
+};
+const skyline = {
+	height: 8, // of the highest building, in cubes, with some room to spare
+	floors: [1, 3, 2, 5, 1.5, 2.5], // cubes, for the buildings of a plot. Mostly low, so some stick out
+	extra: 2, // the most cubes that a building grows on top of that
+	period: 10_000, // how often a building may grow or sink (ms)
+	move: 4000, // how long that takes (ms)
+};
 const overlap = 0.7; // CSS pixels
 const sparkle = { chance: 0.06, period: 14_000, size: 0.8 }; // accents: per column in every period (ms), part of the top
 
@@ -63,42 +108,176 @@ function zigzag(value: number) {
 }
 const swing = (value: number) => (1 - Math.cos(value * 2 * Math.PI)) / 2; // the same, but round
 
+// How many steps of the cubes shape are done, six until it starts over. At 1 and 4 all columns are equally high, which is
+// a plain grid, so it only slows down there. In between they form larger shapes, which stay for a moment.
+function cubeSteps(time: number) {
+	const { move, hold } = cubes;
+	const half = 3 * move + 2 * hold;
+	const turn = Math.floor(time / half);
+	const part = time - turn * half;
+	return turn * 3 + clamp(part / (2 * move)) * 2 + clamp((part - 2 * move - hold) / move);
+}
+
+// How many rings the large pyramids have taken from their neighbours, this long after the start.
+function stolenRings(elapsed: number) {
+	const { stolen, move, rest, stay } = pyramids;
+	const oneWay = stolen * move + (stolen - 1) * rest;
+	const part = Math.max(elapsed, 0) % (2 * (stay + oneWay));
+	const isBack = part >= stay + oneWay;
+	const moving = part - stay - (isBack ? stay + oneWay : 0); // negative while nothing moves
+	let rings = 0;
+	for (let i = 0; i < stolen; i++) rings += ease((moving - i * (move + rest)) / move);
+	return isBack ? stolen - rings : rings;
+}
+
+// Where a wave starts, for waves next to each other. Random, but never nearly the same as the next one. In wavelengths.
+const phaseOf = (index: number, seed: number) => index * 0.382 + hash(index, 0, seed) * 0.25;
+
+// Plots of the skyline, seen from above. Every letter is a building of 1 to 4 columns, straight or in an L. Dots are ground.
+const plots = [
+	["aaab", "cddb", "cdeb", "cff."],
+	["abbb", "aacd", "eecd", "e.ff"],
+	["abbc", "adbc", "addc", "eeee"],
+	["abcc", "abbc", "dde.", "dfee"],
+];
+
+// How many cubes high the building on this column is. Each one grows and sinks at its own moments.
+function floorsAt(x: number, y: number, now: number, seed: number) {
+	const plotY = Math.floor(y / 4);
+	const shiftedX = x + plotY * 2; // rows of plots are shifted, so they don't look like a grid
+	const plotX = Math.floor(shiftedX / 4);
+	const chance = (i: number) => hash(plotX, plotY, seed + 1000 * i);
+	// Mirrored and turned at random, for more variety.
+	const cellX = chance(1) < 0.5 ? shiftedX - plotX * 4 : 3 - shiftedX + plotX * 4;
+	const cellY = chance(2) < 0.5 ? y - plotY * 4 : 3 - y + plotY * 4;
+	const plot = plots[Math.floor(chance(3) * plots.length)];
+	const name = chance(4) < 0.5 ? plot[cellY][cellX] : plot[cellX][cellY];
+	if (name === ".") return 0;
+	const { floors, period, move } = skyline;
+	const building = name.charCodeAt(0) - 97;
+	const turns = now / period + chance(10 + building);
+	const turn = Math.floor(turns);
+	const extra = (turn: number) => Math.floor(hash(plotX * 8 + building, plotY, seed + turn) * (skyline.extra + 1));
+	// Neighbours in a plot always start from different heights.
+	const own = floors[(building + Math.floor(chance(5) * floors.length)) % floors.length];
+	return own + mix(extra(turn - 1), extra(turn), ease(((turns - turn) * period) / move));
+}
+
 // From 0 to 1 for every column. The middle one is 0, 0. x goes down to the right, and y down to the left.
 // The time is in periods, and goes backwards for the other direction.
 const shapes = {
-	rings: (x: number, y: number, time: number, { length }: Look) => swing(Math.hypot(x, y) / length - time),
-	pyramids: (x: number, y: number, time: number, { length }: Look) =>
-		zigzag(Math.max(Math.abs(x), Math.abs(y)) / length - time),
-	// Diagonal, so on the screen they run straight up or across.
-	ridges: (x: number, y: number, time: number, { length }: Look) => zigzag(Math.abs(x - y) / 2 / length - time),
-	stairs: (x: number, y: number, time: number, { length }: Look) => zigzag(x / length - time),
-	valley: (x: number, y: number, time: number, { length }: Look) =>
-		(swing(x / length - time) + swing(y / length - time)) / 2,
-	// Mirrored left and right as well as front to back.
-	skyline: (x: number, y: number, time: number, { seed }: Look) => {
-		const near = Math.min(Math.abs(x), Math.abs(y));
-		const far = Math.max(Math.abs(x), Math.abs(y));
-		return swing(hash(near, far, seed) + time);
+	// Slower than the others, as these waves are longer.
+	rings: (x: number, y: number, time: number, { length }: Look) => swing(Math.hypot(x, y) / length - time * 0.8),
+	// Square waves, which look like diamonds from here. A bit slower than the others.
+	diamonds: (x: number, y: number, time: number, { length }: Look) =>
+		zigzag(Math.max(Math.abs(x), Math.abs(y)) / length - time * 0.7),
+	// A grid of stepped pyramids on flat ground, made of square rings that always move as one. Some steal rings from
+	// their neighbours and give them back.
+	pyramids: (x: number, y: number, time: number, { height, start, seed }: Look) => {
+		const { steps, slope, spacing, wave, period: periods, shift } = pyramids;
+		const now = Math.abs(time) * period;
+		const stolen = stolenRings(now - start);
+		const heightOf = (column: number, row: number) => {
+			const isLarge = column % 2 === 0 && row % 2 === 0;
+			const ring = Math.max(Math.abs(x - column * spacing), Math.abs(y - row * spacing)); // 0 is the top
+			const level = steps + (isLarge ? stolen : -stolen) - ring; // how many rings up this one is
+			if (level <= 0) return 0;
+			// Every pyramid has its own speed, and the wave goes up in some and down in others.
+			const chance = (i: number) => hash(column, row, seed + 1000 * i);
+			const turns = now / mix(periods.min, periods.max, chance(1)) + chance(2);
+			const offset = wave * Math.sin((turns + (chance(3) < 0.5 ? shift : -shift) * ring) * 2 * Math.PI);
+			return level * slope + offset * Math.min(level, 1);
+		};
+		// The nearest pyramid, or the nearest large one, which can reach into the place of its neighbours.
+		const nearest = heightOf(Math.round(x / spacing), Math.round(y / spacing));
+		const large = heightOf(Math.round(x / spacing / 2) * 2, Math.round(y / spacing / 2) * 2);
+		return Math.max(nearest, large) / height;
 	},
+	// Straight, sharp ridges from the top to the bottom of the screen. Every row of columns goes up and down over them in
+	// a zigzag line. Sine waves run along the ridges and make them higher and lower, differently for each.
+	ridges: (x: number, y: number, time: number, { seed }: Look) => {
+		const { side, height, wave, length, period: duration } = ridges;
+		const ridge = Math.round((x - y) / (2 * side));
+		const up = 1 - Math.abs(x - y - ridge * 2 * side) / side; // 0 in a valley, 1 on the ridge
+		const turns = (x + y) / length - (time * period) / duration + phaseOf(ridge, seed);
+		return (up * (height + wave * Math.sin(turns * 2 * Math.PI))) / (height + wave);
+	},
+	// Long staircases that go down to the left, each far below the one before. Every column is a step. The ground itself
+	// goes down like that (see slopesOf), and this adds the waves.
+	stairs: (x: number, y: number, time: number, { seed }: Look) => {
+		const { uneven, length: lengths, period: periods, steepness } = stairs;
+		const chance = (i: number) => hash(x, i, seed);
+		const place = phaseOf(x, seed);
+		const length = mix(lengths.min, lengths.max, place - Math.floor(place)); // never nearly the same as the next one
+		const wave = (mix(steepness.min, steepness.max, chance(1)) * length) / (2 * Math.PI);
+		const turns = y / length - (Math.abs(time) * period) / mix(periods.min, periods.max, chance(2)) + chance(3);
+		return (uneven * chance(4) + wave * Math.sin(turns * 2 * Math.PI) + highestStairWave) / heightOfStairs;
+	},
+	// A regular grid of round hills with hollows in between, like an egg carton. It stands still for a while, and then
+	// all hills sink while the hollows rise, until they have swapped places.
+	valley: (x: number, y: number, time: number, { start }: Look) => {
+		const { length, hold, move } = valley;
+		const turns = Math.max(Math.abs(time) * period - start, 0) / (hold + move);
+		const turn = Math.floor(turns);
+		const swapped = ease(((turns - turn) * (hold + move) - hold) / move);
+		const side = (turn % 2 ? -1 : 1) * (1 - 2 * swapped); // from 1 to -1, or back
+		const hill = (Math.cos((x / length) * 2 * Math.PI) + Math.cos((y / length) * 2 * Math.PI)) / 2;
+		return (hill * side + 1) / 2;
+	},
+	// Buildings packed closely together, with hardly any ground in between. All columns of a building move as one.
+	skyline: (x: number, y: number, time: number, { seed, height }: Look) =>
+		floorsAt(x, y, Math.abs(time) * period, seed) / height,
 	// Every third column rises by one cube, then the next third, then the rest, and then they sink in the same order.
-	// With the illusion, every step turns some of the cubes inside out.
+	// Every step turns some of the cubes inside out. See cubeSteps for
+	// the timing.
 	cubes: (x: number, y: number, time: number) => {
 		const turn = (((x - y) % 3) + 3) % 3;
-		return clamp((zigzag(time * 0.6 - turn / 6) - 0.5) * 3 + 0.5);
+		return clamp((zigzag((cubeSteps(time * period) - turn) / 6) - 0.5) * 3 + 0.5);
 	},
 };
 
-function randomLook(previous?: Look): Look {
-	const isIllusion = Math.random() < illusionChance && previous?.slope !== 1;
-	const names = (Object.keys(shapes) as Shape[]).filter((name) => name !== previous?.shape && name !== "cubes");
+const highestStairWave = (stairs.steepness.max * stairs.length.max) / (2 * Math.PI);
+const heightOfStairs = stairs.uneven + 2 * highestStairWave;
+
+// From one top to the next, in columns.
+const lengths: Partial<Record<Shape, { min: number; max: number }>> & { other: { min: number; max: number } } = {
+	rings: { min: 8, max: 10 }, // a bit longer, for gentler slopes
+	other: { min: 5, max: 9 },
+};
+
+// How much lower the next column is, down to the right (x) and down to the left (y). Flat for most. Turning
+// one slope into another would seem to tilt the whole view, so then screens fade instead.
+function slopesOf({ shape }: Look) {
+	if (shape === "stairs") return { x: stairs.between, y: stairs.drop };
+	if (shape === "cubes") return { x: 1, y: 1 };
+	if (shape === "ridges") return { x: ridges.slope, y: ridges.slope };
+	return { x: 0, y: 0 };
+}
+
+function randomLook(previous?: Look, start = 0): Look {
+	const names = (Object.keys(shapes) as Shape[]).filter((name) => name !== previous?.shape);
+	return lookOf(pick(names), start);
+}
+
+function heightFor(shape: Shape) {
+	if (shape === "pyramids") return (pyramids.steps + pyramids.stolen) * pyramids.slope + pyramids.wave;
+	if (shape === "skyline") return skyline.height;
+	if (shape === "ridges") return ridges.height + ridges.wave;
+	if (shape === "stairs") return heightOfStairs;
+	if (shape === "valley") return valley.height;
+	if (shape === "cubes") return 1;
+	return Math.round(random(shape === "rings" ? 3 : 2, 4));
+}
+
+function lookOf(shape: Shape, start: number): Look {
+	const { min, max } = lengths[shape] ?? lengths.other;
 	return {
-		shape: isIllusion && Math.random() < 0.6 ? "cubes" : pick(names),
-		height: isIllusion ? 1 : Math.round(random(2, 4)),
-		length: Math.round(random(5, 9)),
+		shape,
+		height: heightFor(shape),
+		length: Math.round(random(min, max)),
 		direction: Math.random() < 0.5 ? -1 : 1,
 		seed: Math.floor(Math.random() * 1000),
-		slope: isIllusion ? 1 : random(slope.min, slope.max),
-		size: random(cubeSize.min, cubeSize.max),
+		start,
 	};
 }
 
@@ -107,44 +286,75 @@ const restAtWhole = (value: number) => value - (rest * Math.sin(value * 2 * Math
 
 function heightAt(look: Look, x: number, y: number, now: number) {
 	const height = shapes[look.shape](x, y, (now / period) * look.direction, look) * look.height;
-	return restAtWhole(height) - look.height / 2; // around 0, so the whole city stays in the middle
+	const isSmooth = ["pyramids", "ridges", "stairs", "valley"].includes(look.shape); // columns that rest would spoil these
+	return (isSmooth ? height : restAtWhole(height)) - look.height / 2; // around 0, to stay in the middle
+}
+
+// Logs the shape whenever it starts or stops changing, to see which one is which.
+let logged = "";
+function logShape({ from, to }: Blocks, progress: number) {
+	const text = progress <= 0 ? from.shape : progress >= 1 ? to.shape : `${from.shape} → ${to.shape}`;
+	if (text === logged) return;
+	logged = text;
+	console.log(`blocks: ${text}`);
+}
+
+// Shows this look for a while, and then turns it into a random one.
+function sceneFrom(from: Look, now: number): Blocks {
+	const start = now + random(pause.min, pause.max);
+	const to = randomLook(from);
+	const [a, b] = [slopesOf(from), slopesOf(to)];
+	const duration = a.x === b.x && a.y === b.y ? random(change.min, change.max) : 0;
+	return { pattern: "blocks", from, to: { ...to, start: start + duration }, start, duration };
 }
 
 export const blocks: Pattern<Blocks> = {
 	name: "blocks",
 	items: surface.items,
+	grouped: true,
 
 	next(current, now) {
 		if (current && now < current.start + current.duration) return null;
-		const from = current ? current.to : randomLook();
-		return {
-			pattern: "blocks",
-			from,
-			to: randomLook(from),
-			start: now + random(pause.min, pause.max),
-			duration: random(change.min, change.max),
-		};
+		if (!current) return sceneFrom(randomLook(undefined, now), now);
+		if (current.duration) return sceneFrom(current.to, now);
+		return { ...sceneFrom({ ...current.to, start: now }, now), cut: (current.cut ?? 0) + 1 };
 	},
 
-	draw({ from, to, start, duration }, now, view) {
+	// Through the shapes in the order above.
+	step({ from, to, start, duration }, now, direction) {
+		const names = Object.keys(shapes) as Shape[];
+		const { shape } = !duration || now < start + duration / 2 ? from : to;
+		const next = names[(names.indexOf(shape) + direction + names.length) % names.length];
+		return sceneFrom(lookOf(next, now), now);
+	},
+
+	draw(scene, now, view) {
+		const { from, to, start, duration } = scene;
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.base);
 		const context = surface.begin(view);
-		const progress = ease((now - start) / duration);
-		const size = mix(from.size, to.size, progress);
-		const tilt = mix(from.slope, to.slope, progress);
+		const progress = duration ? ease((now - start) / duration) : 0;
+		logShape(scene, progress);
+		const size = cubeSize * (blockSize / normalSize);
+		const fromSlopes = slopesOf(from);
+		const toSlopes = slopesOf(to);
+		const slopeX = mix(fromSlopes.x, toSlopes.x, progress);
+		const slopeY = mix(fromSlopes.y, toSlopes.y, progress);
 		const highest = mix(from.height, to.height, progress) / 2;
 		const halfWidth = (size * Math.sqrt(3)) / 2; // of a top on the screen
 		const halfHeight = size / 2;
-		const middleX = view.x + view.width / 2;
-		const middleY = view.y + view.height / 2;
 
 		// Columns behind each other are x + y rows from the middle, and x - y columns from it, on the screen.
-		// Every row is this much lower on the screen, before adding the heights.
-		const rowStep = halfHeight + tilt * size;
+		// Every row is this much lower on the screen, before adding the heights, and every column to the right too.
+		const rowStep = halfHeight + ((slopeX + slopeY) / 2) * size;
+		const columnStep = ((slopeX - slopeY) / 2) * size;
 		const margin = highest * size + halfHeight;
-		const lastRow = Math.ceil((view.height / 2 + margin) / rowStep);
-		const lastColumn = Math.ceil(view.width / 2 / halfWidth) + 1;
+		// Only the columns that this screen can see.
+		const firstColumn = Math.floor(view.x / halfWidth) - 1;
+		const lastColumn = Math.ceil((view.x + view.width) / halfWidth) + 1;
+		const edges = [(firstColumn - 1) * columnStep, (lastColumn + 1) * columnStep];
+		const firstRow = Math.floor((view.y - margin - Math.max(...edges)) / rowStep);
+		const lastRow = Math.ceil((view.y + view.height + margin - Math.min(...edges)) / rowStep);
 
 		const heightOf = (row: number, column: number) => {
 			const x = (row + column) / 2;
@@ -155,23 +365,23 @@ export const blocks: Pattern<Blocks> = {
 		// Where the middle of a top is on the screen. The next row is worked out first, as faces end there.
 		const topsOf = (row: number) => {
 			const tops: number[] = [];
-			for (let column = -lastColumn - 1; column <= lastColumn + 1; column++)
-				tops.push((row + column) % 2 ? 0 : middleY + row * rowStep - heightOf(row, column) * size);
+			for (let column = firstColumn - 1; column <= lastColumn + 1; column++)
+				tops.push((row + column) % 2 ? 0 : row * rowStep + column * columnStep - heightOf(row, column) * size);
 			return tops;
 		};
 
 		// From back to front. Columns in the same row never overlap, so each colour is a single path.
-		let tops = topsOf(-lastRow);
-		for (let row = -lastRow; row <= lastRow; row++) {
+		let tops = topsOf(firstRow);
+		for (let row = firstRow; row <= lastRow; row++) {
 			const nextTops = topsOf(row + 1);
 			const left = new Path2D();
 			const right = new Path2D();
 			const top = new Path2D();
 			const accent = new Path2D();
 			for (let i = 1; i < tops.length - 1; i++) {
-				const column = i - lastColumn - 1;
+				const column = firstColumn - 1 + i;
 				if ((row + column) % 2) continue;
-				const x = middleX + column * halfWidth;
+				const x = column * halfWidth;
 				const y = tops[i];
 				// Down to the top of the column in front of it. If that one is higher, it hides the face.
 				const leftDepth = nextTops[i - 1] - halfHeight - y;
@@ -184,10 +394,10 @@ export const blocks: Pattern<Blocks> = {
 					left.lineTo(x - halfWidth - overlap, y + leftDepth + overlap);
 				}
 				if (rightDepth > 0) {
-					right.moveTo(x + halfWidth, y - overlap);
+					right.moveTo(x + halfWidth + overlap, y - overlap);
 					right.lineTo(x, y + halfHeight - overlap);
 					right.lineTo(x, y + halfHeight + rightDepth + overlap);
-					right.lineTo(x + halfWidth, y + rightDepth + overlap);
+					right.lineTo(x + halfWidth + overlap, y + rightDepth + overlap);
 				}
 				addDiamond(top, x, y, halfWidth, halfHeight + overlap);
 				const open = sparkleAt((row + column) / 2, (row - column) / 2, now) * sparkle.size;

@@ -15,6 +15,7 @@ export type Settings = {
 	tileSize: number; // of the tile animation, in CSS pixels
 	foldSize: number; // of the squares that the line in the hilbert animation folds up in, in CSS pixels
 	moonSize: number; // the most between moons in the moons animation, in CSS pixels
+	blockSize: number; // of the blocks animation. 60 is normal, and others zoom in or out
 	shuffle: boolean; // moves on to another pattern by itself
 	shuffleMinutes: number; // how long each pattern stays
 	shuffleSkip: string[]; // names of patterns that shuffle leaves out. New patterns are in by default
@@ -32,6 +33,7 @@ export const defaultSettings: Settings = {
 	tileSize: 200,
 	foldSize: 62,
 	moonSize: 75,
+	blockSize: 60,
 	shuffle: false,
 	shuffleMinutes: 5,
 	shuffleSkip: [],

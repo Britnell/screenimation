@@ -12,6 +12,7 @@ import {
 	pattern,
 	playPrevious,
 	settings,
+	stepPattern,
 } from "../canvas";
 import { isEditorOpen } from "../editor";
 import { applyScreen, isOn, setOn } from "../../screen";
@@ -176,6 +177,9 @@ document.addEventListener("keydown", (event) => {
 		setOn("fullscreen", !isOn("fullscreen"));
 		applyScreen();
 	}
+	// Through the looks of the current pattern, if it has several. Sliders and the like need these keys themselves.
+	const step = ({ ArrowRight: 1, ArrowLeft: -1 } as const)[event.key];
+	if (step && !(event.target as HTMLElement).closest("button, input, select, a")) stepPattern(step);
 	// Starts the current pattern again on every screen, unless the key is meant for a control.
 	if (event.code === "Space" && !(event.target as HTMLElement).closest("button, input, select, a")) {
 		event.preventDefault();

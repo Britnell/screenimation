@@ -305,6 +305,13 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
       showPrevious();
     });
 
+    // The master makes the choices, so only that one has to know.
+    socket.on("step", (direction: unknown) => {
+      if (direction !== 1 && direction !== -1) return;
+      wakeUp();
+      if (master) app.to(master).emit("step", direction);
+    });
+
     // Some of the settings, for all screens. The reply tells the sender that it has arrived.
     socket.on("settings", (value: unknown, reply?: () => void) => {
       changeSettings(value);
