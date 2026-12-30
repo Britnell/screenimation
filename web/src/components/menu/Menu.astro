@@ -93,9 +93,12 @@ const tabs = [
 	#menu {
 		position: fixed;
 		z-index: 1;
-		top: 0.75rem;
+		/* As high as the config tab needs, in the middle. More room below, where browsers can cover the page with their bars. */
+		top: 1.5rem;
 		right: 0.75rem;
-		bottom: 0.75rem;
+		bottom: 3rem;
+		max-height: 32rem;
+		margin: auto 0;
 		width: calc(100vw - 1.5rem);
 		max-width: 26rem;
 		overflow: hidden;
@@ -353,15 +356,11 @@ const tabs = [
 	.away #menu {
 		transform: translateX(calc(100% + 0.75rem));
 	}
-	/* With room to spare, it doesn't need the full height. */
-	@media (min-width: 40rem) {
-		#menu {
-			max-height: 44rem;
-		}
-	}
 	/* A phone on its side: not much height, so the tabs move to the left edge. */
 	@media (orientation: landscape) and (max-height: 30rem) {
 		#menu {
+			top: 0.75rem;
+			bottom: 0.75rem;
 			padding-left: 4.5rem;
 		}
 		#ui .round {
