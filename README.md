@@ -1,3 +1,8 @@
 ideas
 
-- zoom in/out
+- text rendering
+- endless zoom in/out
+- stippling
+- 60s wavey
+- raycasting
+- 3D ???

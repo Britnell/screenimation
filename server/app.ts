@@ -130,7 +130,6 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     app.emit("state", { master, pattern, run, scene, settings, drawing, utcOffset });
     sendLayout();
     watchMaster();
-    console.log("app master", master, "screens", Object.fromEntries(screens));
   }
 
   // Without a scene nothing new appears, so another screen takes over if the master

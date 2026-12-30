@@ -76,7 +76,7 @@ const leafRange = { min: 0.15, max: 0.25 };
 const accentRange = { min: 0.05, max: 0.95 };
 // Because of the gaps, a screen with no room left is only about 45% to 70% filled. The run ends then at the latest.
 const fillRange = { min: 0.25, max: 0.5 };
-const fourfoldFillRange = { min: 0.45, max: 0.6 }; // with four copies it fills up faster, so this makes those runs longer
+const fourfoldFillRange = { min: 0.45, max: 0.5 }; // with four copies it fills up faster, so this makes those runs longer
 const centerChance = 0.5; // how often a run starts in the middle. Otherwise somewhere near it
 const startDistance = 5; // how far from the middle that can be, in tiles across and down
 // What's already there when a run starts.
