@@ -1,7 +1,7 @@
 // The view to rearrange the screens: each one is a rectangle that can be dragged to its place in the room. It
 // covers everything else while it's open.
 // While a group is being edited, tapping a screen adds it or takes it out, and nothing can be dragged. It's the same view,
-// with the button of that group and its screens filled with the colour of the group.
+// with the screens of that group filled with its colour. Its button says "Done" then, and the other buttons are hidden.
 // The server keeps the positions and sends them to every screen on each change.
 import { addGroup, layout, move, onChange, ownId, removeGroup, setGroup, showNumbers } from "../canvas";
 import { find, findAll } from "./dom";
@@ -47,12 +47,22 @@ function drawGroups() {
 	find("#arrange-hint").classList.toggle("hidden", editing !== null);
 	find("#group-hint").classList.toggle("hidden", editing === null);
 	if (editing) find("#group-hint span").textContent = editing;
+	const editingLabel = find("#group-editing");
+	editingLabel.hidden = editing === null;
+	editingLabel.textContent = `Editing group ${editing}`;
+	find("#add-group").hidden = editing !== null;
+	find("#arrange-done").style.visibility = editing ? "hidden" : ""; // keeps its space, so the map doesn't move
 	map.classList.toggle("grouping", editing !== null);
 	createGroupButtons();
 	for (const item of findAll("#group-list .group")) {
-		const isEditing = item.dataset.name === editing;
+		const { name } = item.dataset;
+		const isEditing = name === editing;
+		item.hidden = editing !== null && !isEditing;
 		item.classList.toggle("editing", isEditing);
-		item.querySelector(".edit")!.setAttribute("aria-pressed", String(isEditing));
+		const edit = item.querySelector(".edit")!;
+		edit.querySelector("span")!.textContent = isEditing ? "Done" : name!;
+		edit.setAttribute("aria-label", isEditing ? `Done editing group ${name}` : `Edit group ${name}`);
+		item.querySelector<HTMLElement>(".remove")!.hidden = isEditing; // next to "Done" it would look like cancel
 	}
 }
 
@@ -67,8 +77,6 @@ function createGroupButtons() {
 		item.dataset.name = name;
 		item.style.setProperty("--group", colorOf(name));
 		const edit = item.querySelector<HTMLElement>(".edit")!;
-		edit.querySelector("span")!.textContent = name;
-		edit.setAttribute("aria-label", `Edit group ${name}`);
 		edit.addEventListener("click", () => editGroup(editing === name ? null : name));
 		const remove = item.querySelector<HTMLElement>(".remove")!;
 		remove.setAttribute("aria-label", `Remove group ${name}`);

@@ -13,6 +13,7 @@ import Icon from "../Icon.astro";
 	</header>
 	<div id="layout"></div>
 	<div id="groups">
+		<p id="group-editing" hidden></p>
 		<div id="group-list"></div>
 		<button id="add-group" class="pill">
 			Create group
@@ -37,8 +38,8 @@ import Icon from "../Icon.astro";
 			screen. Screens in a group show one picture together.
 		</p>
 		<p id="group-hint">
-			Tap screens to add them to group <span></span> or take them out. Tap the group again when it's finished. For
-			now, groups only work in Maze, Marbling and Lava.
+			Tap screens to add them to group <span></span> or take them out. For now, groups only work in Maze,
+			Marbling, Lava, Moons and Bauhaus.
 		</p>
 	</div>
 </section>
@@ -143,6 +144,7 @@ import Icon from "../Icon.astro";
 		display: contents;
 	}
 	/* Margins instead of gap, which old phones don't know. */
+	#ui #group-editing,
 	#groups .group,
 	#ui #add-group {
 		margin: 0.5rem 0.5rem 0 0;
@@ -174,6 +176,12 @@ import Icon from "../Icon.astro";
 	#ui #groups .remove {
 		width: 2.5rem;
 		height: 2.75rem;
+	}
+	#group-editing {
+		font-weight: 600;
+	}
+	#ui #groups .editing .edit {
+		padding-right: 0.875rem;
 	}
 	#groups .group.editing {
 		background: var(--group);

@@ -6,11 +6,11 @@
 // All moons turn around the same axis, which very slowly turns. As in arms, it slowly tilts across and down: moons
 // towards the edges are slightly ahead or behind the middle one. The grid itself slowly skews in the same way.
 // A few moons light up in the accent colour. They change colour when they're new, so nobody can see it happen.
-// Every screen shows its own grid around its own middle.
+// Every group of screens shows one grid around its middle, and each screen draws the part it covers.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, layout, moonSize, type Pattern } from "../canvas";
-import { continueDrift, driftAt, ease, firstDrift, gridOf, type Drift, type DriftOptions } from "../drift";
+import { background, groups, hue, moonSize, type Box, type Pattern } from "../canvas";
+import { continueDrift, driftAt, ease, firstDrift, gridOf, type Drift, type DriftOptions, type Skew } from "../drift";
 import { createSurface } from "../surface";
 
 // The shape: how far ahead each moon is of the one before it, in full cycles, so 0.1 repeats every 10 moons.
@@ -29,7 +29,7 @@ type Moons = {
 	to: Look;
 	start: number; // of the change, in server time (ms)
 	turning: number; // which way the axis turns: 1 or -1
-	tilt: Drift; // how far the axis is ahead at the right and bottom edges, in degrees. As far behind at the others
+	tilt: Drift; // how far the axis is ahead at the right and bottom edges of the largest group, in degrees. As far behind at the others
 	skew: Drift; // of the grid
 };
 
@@ -124,10 +124,19 @@ const spacingAt = (now: number) =>
 	(mix(spacingRange.min, spacingRange.max, (1 - Math.cos(((now % breath) / breath) * 2 * Math.PI)) / 2) * moonSize) /
 	spacingRange.max;
 
+// The moons that a screen can see, also those up to extra outside of it. Their x and y are from the middle of the
+// screen. Everything is in spacings, except the view.
+const moonsIn = (view: Box, spacing: number, skew: Skew, extra = 0) =>
+	gridOf(view.width / 2 / spacing + extra, view.height / 2 / spacing + extra, skew, {
+		x: -(view.x + view.width / 2) / spacing,
+		y: -(view.y + view.height / 2) / spacing,
+	});
+
 // Whether some screen would be mostly light or dark at once, halfway or once it's there.
 function isTooSame(from: Look, to: Look, spacing: number) {
-	return layout.screens.some(({ width, height }) => {
-		const places = gridOf(width / 2 / spacing, height / 2 / spacing, { x: 0, y: 0 });
+	const screens = groups.flatMap((group) => group.screens);
+	return screens.some((screen) => {
+		const places = moonsIn(screen, spacing, { x: 0, y: 0 });
 		return [0.5, 1].some((progress) => {
 			let [x, y] = [0, 0];
 			for (const { column, row } of places) {
@@ -175,6 +184,7 @@ function addLitPart(
 export const moons: Pattern<Moons> = {
 	name: "moons",
 	items: surface.items,
+	grouped: true,
 
 	next(current, now) {
 		if (!current) {
@@ -202,8 +212,9 @@ export const moons: Pattern<Moons> = {
 		const context = surface.begin(view);
 		const spacing = spacingAt(now);
 		const radius = size * spacing;
-		const halfWidth = view.width / 2 / spacing; // in moons
-		const halfHeight = view.height / 2 / spacing;
+		// Of the largest group, so the picture is the same in all of them.
+		const halfWidth = Math.max(...groups.map(({ bounds }) => bounds.width)) / 2;
+		const halfHeight = Math.max(...groups.map(({ bounds }) => bounds.height)) / 2;
 		// Within one turn, as canvas functions aren't precise enough for the huge angles that the clock would give.
 		const axis = (scene.turning * (now % axisTurn) * 360) / axisTurn;
 		const tilt = driftAt(scene.tilt, now);
@@ -211,11 +222,11 @@ export const moons: Pattern<Moons> = {
 		const discs = new Path2D();
 		const lit: number[][] = [];
 		const litAccent: number[][] = [];
-		for (const { column, row, x, y } of gridOf(halfWidth + size, halfHeight + size, driftAt(scene.skew, now))) {
+		for (const { column, row, x, y } of moonsIn(view, spacing, driftAt(scene.skew, now), size)) {
 			const { count, phase } = cycleAt(scene, now, column, row);
-			const angle = axis + (tilt.x * x) / halfWidth + (tilt.y * y) / halfHeight;
 			const middleX = view.x + view.width / 2 + x * spacing;
 			const middleY = view.y + view.height / 2 + y * spacing;
+			const angle = axis + (tilt.x * middleX) / halfWidth + (tilt.y * middleY) / halfHeight;
 			discs.moveTo(middleX + radius, middleY);
 			discs.arc(middleX, middleY, radius, 0, 2 * Math.PI);
 			const isAccent = hash(column, row, count) < accentChance;

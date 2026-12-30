@@ -2,11 +2,12 @@
 // Again and again a random box splits in two, as a new one slides out of its edge, or a box grows over the one next to
 // it. Now and then a wall shifts a little.
 // It's a flat list of boxes, without rows or columns that belong together, so a change only affects the boxes around it.
-// Positions are parts of the area of all screens, so one picture stretches over all of them. If that area changes, the
-// boxes stretch along, and then split and merge until their sizes fit again.
+// Every group of screens shows the same picture around its own middle. It's as wide as the widest group and as high as the
+// highest, so smaller groups show less of it. Positions are parts of that area. If it changes, the boxes stretch along,
+// and then split and merge until their sizes fit again.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, layout, type Pattern } from "../canvas";
+import { background, groups, hue, type Pattern } from "../canvas";
 import { createSurface } from "../surface";
 
 type Shade = "darker" | "base" | "lighter" | "lightest" | "accent";
@@ -51,6 +52,15 @@ const shares: { [shade in Shade]: number } = { darker: 0.27, base: 0.3, lighter:
 
 const surface = createSurface();
 
+// Of the whole picture, in CSS pixels. Updated with every frame, as it's used too often to work it out each time.
+let area = { width: 1, height: 1 };
+function updateArea() {
+	area = {
+		width: Math.max(...groups.map(({ bounds }) => bounds.width)),
+		height: Math.max(...groups.map(({ bounds }) => bounds.height)),
+	};
+}
+
 const axes = ["x", "y"] as const;
 const across = (axis: Axis): Axis => (axis === "x" ? "y" : "x");
 const ease = (progress: number) => (1 - Math.cos(Math.min(Math.max(progress, 0), 1) * Math.PI)) / 2;
@@ -70,7 +80,7 @@ const shuffled = <T>(list: T[], weight: (item: T) => number) =>
 
 // How long the whole area is, compared to its shortest side.
 function lengthOfArea(axis: Axis) {
-	const { width, height } = layout.bounds;
+	const { width, height } = area;
 	return (axis === "x" ? width : height) / Math.min(width, height);
 }
 
@@ -299,7 +309,7 @@ let nextStep = 0; // in server time (ms)
 
 function advance(current: Bauhaus, now: number): Bauhaus | null {
 	if (now < nextStep) return null;
-	const { width, height } = layout.bounds;
+	const { width, height } = area;
 	const atOnce = Math.max(1, Math.min((width * height) / areaPerChange, current.boxes.length / boxesPerChange));
 	const moving = Object.values(current.walls).filter((wall) => !isDone(wall, now)).length;
 	if (moving >= Math.round(atOnce)) return null;
@@ -332,18 +342,23 @@ function start(now: number): Bauhaus {
 export const bauhaus: Pattern<Bauhaus> = {
 	name: "bauhaus",
 	items: surface.items,
+	grouped: true,
 
-	next: (current, now) => (current ? advance(current, now) : start(now)),
+	next(current, now) {
+		updateArea();
+		return current ? advance(current, now) : start(now);
+	},
 
 	draw(scene, now, view) {
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.darkest); // the walls
 		const context = surface.begin(view);
-		const { width, height } = layout.bounds;
+		updateArea();
+		const { width, height } = area;
 		const halfWall = (thickness * Math.min(width, height)) / 2;
 		for (const { x, y, shade } of scene.boxes) {
-			const [left, right] = x.map((id) => positionAt(scene.walls[id], now) * width);
-			const [top, bottom] = y.map((id) => positionAt(scene.walls[id], now) * height);
+			const [left, right] = x.map((id) => (positionAt(scene.walls[id], now) - 0.5) * width);
+			const [top, bottom] = y.map((id) => (positionAt(scene.walls[id], now) - 0.5) * height);
 			if (right < view.x || left > view.x + view.width || bottom < view.y || top > view.y + view.height) continue;
 			// A box that has just started to open is still hidden by the walls around it.
 			const boxWidth = right - left - halfWall * 2;
