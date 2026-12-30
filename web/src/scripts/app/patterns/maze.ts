@@ -1,12 +1,12 @@
 // A symmetric labyrinth that grows from in or near the middle, with two arms at a time, until enough
-// of the smallest screen is filled. It starts with a few lines that are already there.
+// of the smallest group of screens is filled. It starts with a few lines that are already there.
 // Some branches are a bit darker or lighter, and some arms end in a leaf, in the accent colour or the lightest one.
 // Nothing ever joins a leaf, or the tile it hangs on.
 // Then it starts again with other random settings, so every run has its own shape.
-// Every screen shows the same maze around its own middle, instead of a part of the big picture. Larger ones show more.
+// Every group of screens shows the same maze around its own middle. Larger ones show more.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, layout, mazeSize, type Box, type Pattern } from "../canvas";
+import { background, groups, hue, mazeSize, type Box, type Group, type Pattern } from "../canvas";
 
 // Position in the grid, in tiles from the centre tile. Y goes down.
 type Place = { x: number; y: number };
@@ -40,7 +40,7 @@ type Settings = {
 	lighterChance: number; // and how often lighter
 	leafChance: number; // how often a stretch ends in a leaf
 	accentChance: number; // how often a leaf has the accent colour. Otherwise it's the lightest one
-	fillLimit: number; // how much of the smallest screen is filled when the run ends, from 0 to 1
+	fillLimit: number; // how much of the smallest group is filled when the run ends, from 0 to 1
 };
 type Maze = {
 	pattern: "maze";
@@ -74,7 +74,7 @@ const touchRange = { min: 0, max: 1 };
 const shadeRange = { min: 0.025, max: 0.125 }; // for darker and lighter separately, so a run can have more of one
 const leafRange = { min: 0.15, max: 0.25 };
 const accentRange = { min: 0.05, max: 0.95 };
-// Because of the gaps, a screen with no room left is only about 45% to 70% filled. The run ends then at the latest.
+// Because of the gaps, a group with no room left is only about 45% to 70% filled. The run ends then at the latest.
 const fillRange = { min: 0.25, max: 0.5 };
 const fourfoldFillRange = { min: 0.45, max: 0.5 }; // with four copies it fills up faster, so this makes those runs longer
 const centerChance = 0.5; // how often a run starts in the middle. Otherwise somewhere near it
@@ -132,13 +132,19 @@ const allDirections: Place[] = [
 // In CSS pixels. Both the path and the gaps are this wide. Follows the slider during a run, which zooms in or out.
 const tileSizeOf = ({ sizeVariation }: Settings) => mazeSize * sizeVariation;
 
-type Size = { width: number; height: number };
+// If any part of a tile is in this box.
+const touches = ({ x, y }: Place, box: Box, tileSize: number) =>
+	(x + 0.5) * tileSize > box.x &&
+	(x - 0.5) * tileSize < box.x + box.width &&
+	(y + 0.5) * tileSize > box.y &&
+	(y - 0.5) * tileSize < box.y + box.height;
 
-// If any part of a tile is visible on a screen of this size, with the maze in its middle.
-const fitsOn = ({ x, y }: Place, { width, height }: Size, tileSize: number) =>
-	(Math.abs(x) - 0.5) * tileSize < width / 2 && (Math.abs(y) - 0.5) * tileSize < height / 2;
+// If any part of a tile is visible on a screen of this group.
+const fitsOn = (place: Place, { screens }: Group, tileSize: number) =>
+	screens.some((screen) => touches(place, screen, tileSize));
 
-const smallestScreen = (): Size => layout.screens.reduce((a, b) => (b.width * b.height < a.width * a.height ? b : a));
+const areaOf = ({ screens }: Group) => screens.reduce((sum, { width, height }) => sum + width * height, 0);
+const smallestGroup = () => groups.reduce((a, b) => (areaOf(b) < areaOf(a) ? b : a));
 
 const isNear = (a: Place, b: Place) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
@@ -157,7 +163,7 @@ function startPlaces(symmetry: Settings["symmetry"], tileSize: number) {
 			// Copies need a gap between them, like the rest of the path.
 			const others = pair.flatMap((place) => copiesOf(place).slice(1));
 			if (pair.some((place) => others.some((other) => isNear(place, other)))) return false;
-			return pair.every((place) => copiesOf(place).some((copy) => fitsOn(copy, smallestScreen(), tileSize)));
+			return pair.every((place) => copiesOf(place).some((copy) => fitsOn(copy, smallestGroup(), tileSize)));
 		});
 	return pickRandom(nearby.length ? nearby : centered); // a tiny screen may have no room for the others
 }
@@ -200,20 +206,30 @@ function newRun(now: number): Maze {
 	return maze;
 }
 
-// How much of the smallest screen the path covers, from 0 to 1. Tiles that are partly visible count too.
+// How much of the smallest group the path covers, from 0 to 1. Tiles that are partly visible count too.
 function filledPart({ settings, tiles }: Maze) {
 	const { symmetry } = settings;
 	const tileSize = tileSizeOf(settings);
-	const screen = smallestScreen();
-	const countAlong = (length: number) => 2 * Math.ceil(length / 2 / tileSize + 0.5) - 1;
-	const visible = tiles.flatMap(symmetries[symmetry]).filter((place) => fitsOn(place, screen, tileSize));
-	return new Set(visible.map(keyOf)).size / (countAlong(screen.width) * countAlong(screen.height));
+	const group = smallestGroup();
+	const visible = tiles.flatMap(symmetries[symmetry]).filter((place) => fitsOn(place, group, tileSize));
+	return new Set(visible.map(keyOf)).size / countPlaces(group, tileSize);
+}
+
+// How many tiles have room on the screens of a group.
+function countPlaces(group: Group, tileSize: number) {
+	const columns = Math.ceil(group.bounds.width / 2 / tileSize + 0.5) - 1; // to either side of the middle
+	const rows = Math.ceil(group.bounds.height / 2 / tileSize + 0.5) - 1;
+	let count = 0;
+	for (let x = -columns; x <= columns; x++) {
+		for (let y = -rows; y <= rows; y++) if (fitsOn({ x, y }, group, tileSize)) count++;
+	}
+	return count;
 }
 
 // When a stretch stops.
 const endOf = ({ start, length }: Stretch, settings: Settings) => start + growDuration(length, settings);
 
-// Where the path can grow next, or null if this much of the smallest screen is filled.
+// Where the path can grow next, or null if this much of the smallest group is filled.
 // A new stretch starts at the given time, from a tile that has arrived by then. It's null if there's no such place.
 // Without a time it continues the newest stretch, so then it's null if that one is stuck.
 function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: number): Tile | null {
@@ -229,14 +245,16 @@ function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: numb
 	const closed = new Set(closedTiles.flatMap(copiesOf).map(keyOf));
 	const isClosed = (place: Place) => closed.has(keyOf(place));
 
-	const isOn = (place: Place, screen: Size) => copiesOf(place).some((copy) => fitsOn(copy, screen, tileSize));
-	const isOnAnyScreen = (place: Place) => layout.screens.some((screen) => isOn(place, screen));
+	const isOn = (place: Place, group: Group) => copiesOf(place).some((copy) => fitsOn(copy, group, tileSize));
+	// Also in the space between the screens of a group, or the path couldn't get from one to the next.
+	const isInAnyGroup = (place: Place) =>
+		copiesOf(place).some((copy) => groups.some(({ bounds }) => touches(copy, bounds, tileSize)));
 
 	// Keeps a gap of one tile to the rest of the path, also diagonally. Only the tiles behind it may be filled.
 	// The copies don't need checking against the path, as everything around them is the same. But around the middle
 	// they can be next to each other.
 	function isFree(place: Place, direction: Place, mayTouch: boolean) {
-		if (isFilled(place) || !isOnAnyScreen(place)) return false;
+		if (isFilled(place) || !isInAnyGroup(place)) return false;
 		const copies = new Set(copiesOf(place).map(keyOf));
 		const isTaken = (other: Place) => isFilled(other) || copies.has(keyOf(other));
 		const left = turnLeft(direction);
@@ -276,8 +294,8 @@ function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: numb
 		(index) => !parents.has(index) && (index === 0 || !isFilled(add(tiles[index], directionOf(tiles[index])))),
 	);
 
-	// If the path can still get to an empty tile on the screen, however long the way there is.
-	function canReach(screen: Size) {
+	// If the path can still get to an empty tile on a screen of the group, however long the way there is.
+	function canReach(group: Group) {
 		const queue: Place[] = [];
 		const seen = new Set<string>();
 		function spreadFrom(place: Place, mayTouch: boolean) {
@@ -292,13 +310,13 @@ function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: numb
 		for (const index of tips) spreadFrom(tiles[index], canTouch);
 		// The queue gets longer during the loop.
 		for (const place of queue) {
-			if (isOn(place, screen)) return true;
+			if (isOn(place, group)) return true;
 			spreadFrom(place, canTouch);
 		}
 		return false;
 	}
 
-	if (!canReach(smallestScreen())) return null;
+	if (!canReach(smallestGroup())) return null;
 	if (start === undefined) {
 		const newest = tiles.length - 1;
 		return tips.includes(newest) ? growFrom(newest, canTouch) : null;
@@ -341,7 +359,7 @@ function nextTile(maze: Maze, fillLimit: number, canTouch: boolean, start?: numb
 }
 
 // Adds the next stretch, or returns null if the maze is finished or there's no place for one yet. It gets a random
-// length, but ends earlier if it gets stuck or this much of the smallest screen is filled.
+// length, but ends earlier if it gets stuck or this much of the smallest group is filled.
 function addStretch(maze: Maze, start: number, fillLimit: number): Maze | null {
 	const first = maze.tiles.length;
 	const tiles = [...maze.tiles];
@@ -404,6 +422,7 @@ let failedAt = 0; // when there was last no place for another stretch
 export const maze: Pattern<Maze> = {
 	name: "maze",
 	items: mazeGroup,
+	grouped: true,
 
 	next(current, now) {
 		if (!current) return newRun(now);
@@ -431,7 +450,6 @@ export const maze: Pattern<Maze> = {
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.darkest);
 
-		const middle = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
 		const { symmetry } = settings;
 		const tileSize = tileSizeOf(settings);
 		const copiesOf = symmetries[symmetry];
@@ -447,8 +465,8 @@ export const maze: Pattern<Maze> = {
 				const parentCopies = copiesOf(tiles[tile.parent]);
 				copiesOf(tile).forEach((copy, j) => {
 					const from = parentCopies[j];
-					const x = middle.x + (from.x + (copy.x - from.x) * progress) * tileSize;
-					const y = middle.y + (from.y + (copy.y - from.y) * progress) * tileSize;
+					const x = (from.x + (copy.x - from.x) * progress) * tileSize;
+					const y = (from.y + (copy.y - from.y) * progress) * tileSize;
 					if (isVisible(x, y, size, view)) {
 						const square = new paper.Path.Rectangle(
 							new paper.Rectangle(x - size / 2, y - size / 2, size, size),

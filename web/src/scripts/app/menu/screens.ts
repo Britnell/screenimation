@@ -1,22 +1,27 @@
-// The view to rearrange the screens: each one is a rectangle that can be dragged to its place in the room, and there's
-// the centre point. It covers everything else while it's open.
+// The view to rearrange the screens: each one is a rectangle that can be dragged to its place in the room. It
+// covers everything else while it's open.
+// While a group is being edited, tapping a screen adds it or takes it out, and nothing can be dragged. It's the same view,
+// with the button of that group and its screens filled with the colour of the group.
 // The server keeps the positions and sends them to every screen on each change.
-import { layout, move, onChange, ownId, resetCenter, showNumbers } from "../canvas";
-import { find } from "./dom";
+import { addGroup, layout, move, onChange, ownId, removeGroup, setGroup, showNumbers } from "../canvas";
+import { find, findAll } from "./dom";
 
 const maxScale = 0.4; // one or two screens would fill the map, without room to drag
 
 const view = find("#arrange");
 const map = find("#layout");
-const centerMark = find("#center");
-const resetButton = find("#reset-center");
+const groupList = find("#group-list");
+const groupTemplate = find<HTMLTemplateElement>("#group-template");
 
 let drag: { id: string; pointer: number; grabX: number; grabY: number; x: number; y: number } | null = null;
 let zoom = { scale: 1, x: 0, y: 0 }; // x and y are the point in the middle of the map
+let editing: string | null = null; // the name of a group
+// Of the groups, to tell them apart. White text is readable on all of them.
+const groupColors = ["#1f8a4c", "#2f6fe0", "#c2570c", "#c2338a", "#7c4ddb", "#0b7f8f", "#cc3340", "#7d6a00"];
+const colorOf = (group: string) => groupColors[(group.charCodeAt(0) - 65) % groupColors.length];
 const boxes = new Map<string, HTMLElement>();
 
-// What can be dragged: a screen or the centre point.
-const findItem = (id?: string) => (id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id));
+const findScreen = (id?: string) => layout.screens.find((screen) => screen.id === id);
 
 export const isArranging = () => !view.hidden;
 
@@ -24,36 +29,73 @@ export const isArranging = () => !view.hidden;
 export function setArranging(on: boolean) {
 	view.hidden = !on;
 	showNumbers(on);
+	editGroup(null);
+}
+
+// Null goes back to moving the screens.
+function editGroup(name: string | null) {
+	editing = name;
+	drawGroups();
 	drawLayout();
+}
+
+// For the escape key, one step back: first from editing a group, then to the menu.
+export const finishArranging = () => (editing ? editGroup(null) : setArranging(false));
+
+function drawGroups() {
+	if (editing && !layout.groups.includes(editing)) editing = null; // another device removed it
+	find("#arrange-hint").classList.toggle("hidden", editing !== null);
+	find("#group-hint").classList.toggle("hidden", editing === null);
+	if (editing) find("#group-hint span").textContent = editing;
+	map.classList.toggle("grouping", editing !== null);
+	createGroupButtons();
+	for (const item of findAll("#group-list .group")) {
+		const isEditing = item.dataset.name === editing;
+		item.classList.toggle("editing", isEditing);
+		item.querySelector(".edit")!.setAttribute("aria-pressed", String(isEditing));
+	}
+}
+
+function createGroupButtons() {
+	// Only when the groups change, as this also runs while a screen is dragged.
+	const shown = findAll("#group-list .group").map(({ dataset }) => dataset.name);
+	if (shown.join() === layout.groups.join()) return;
+	groupList.textContent = "";
+	for (const name of layout.groups) {
+		groupList.append(groupTemplate.content.cloneNode(true));
+		const item = groupList.lastElementChild as HTMLElement;
+		item.dataset.name = name;
+		item.style.setProperty("--group", colorOf(name));
+		const edit = item.querySelector<HTMLElement>(".edit")!;
+		edit.querySelector("span")!.textContent = name;
+		edit.setAttribute("aria-label", `Edit group ${name}`);
+		edit.addEventListener("click", () => editGroup(editing === name ? null : name));
+		const remove = item.querySelector<HTMLElement>(".remove")!;
+		remove.setAttribute("aria-label", `Remove group ${name}`);
+		remove.addEventListener("click", () => removeGroup(name));
+	}
 }
 
 function drawLayout() {
 	const { clientWidth, clientHeight } = map;
 	if (!clientWidth) return; // not in view
-	const { screens, bounds, center } = layout;
-	// Fit all screens and the centre point, with room to drag. Not during a drag, or they'd move under the finger.
+	const { screens, bounds } = layout;
+	// Fit all screens, with room to drag. Not during a drag, or they'd move under the finger.
 	if (!drag && screens.length) {
-		const left = Math.min(bounds.x, center.x);
-		const top = Math.min(bounds.y, center.y);
-		const right = Math.max(bounds.x + bounds.width, center.x);
-		const bottom = Math.max(bounds.y + bounds.height, center.y);
-		const fit = Math.min(clientWidth / (right - left), clientHeight / (bottom - top));
-		zoom = { scale: Math.min(fit * 0.85, maxScale), x: (left + right) / 2, y: (top + bottom) / 2 };
+		const { x, y, width, height } = bounds;
+		const fit = Math.min(clientWidth / width, clientHeight / height);
+		zoom = { scale: Math.min(fit * 0.85, maxScale), x: x + width / 2, y: y + height / 2 };
 	}
 	const position = (element: HTMLElement, x: number, y: number) => {
 		element.style.left = `${clientWidth / 2 + (x - zoom.x) * zoom.scale}px`;
 		element.style.top = `${clientHeight / 2 + (y - zoom.y) * zoom.scale}px`;
 	};
-	position(centerMark, center.x, center.y);
-	const fromMiddle = Math.hypot(center.x - bounds.x - bounds.width / 2, center.y - bounds.y - bounds.height / 2);
-	resetButton.hidden = fromMiddle < 1;
-
 	for (const [id, box] of boxes) {
 		if (screens.some((screen) => screen.id === id)) continue;
 		box.remove();
 		boxes.delete(id);
 	}
-	screens.forEach(({ id, x, y, width, height }, index) => {
+	screens.forEach(({ id, group, x, y, width, height }, index) => {
 		let box = boxes.get(id);
 		if (!box) {
 			box = document.createElement("div");
@@ -62,7 +104,17 @@ function drawLayout() {
 			map.append(box);
 		}
 		box.textContent = String(index + 1);
-		box.className = id === ownId() ? "screen own" : "screen";
+		if (group) {
+			const label = document.createElement("small");
+			label.textContent = group;
+			box.append(label);
+		}
+		box.style.setProperty("--group", group ? colorOf(group) : "");
+		box.className = "screen";
+		box.classList.toggle("grouped", group !== undefined);
+		box.classList.toggle("chosen", editing !== null && group === editing);
+		// Not while editing, or it would look chosen.
+		box.classList.toggle("own", !editing && id === ownId());
 		box.style.width = `${width * zoom.scale}px`;
 		box.style.height = `${height * zoom.scale}px`;
 		position(box, x, y);
@@ -72,10 +124,10 @@ function drawLayout() {
 map.addEventListener("pointerdown", (event) => {
 	const box = event.target as HTMLElement;
 	const id = box.dataset.id;
-	const item = findItem(id);
-	if (drag || !id || !item) return;
+	const screen = findScreen(id);
+	if (editing || drag || !id || !screen) return;
 	box.setPointerCapture(event.pointerId);
-	const { x, y } = item;
+	const { x, y } = screen;
 	drag = {
 		id,
 		pointer: event.pointerId,
@@ -98,7 +150,13 @@ document.addEventListener("lostpointercapture", (event) => {
 	drag = null;
 	drawLayout();
 });
-resetButton.addEventListener("click", resetCenter);
+map.addEventListener("click", (event) => {
+	const screen = findScreen((event.target as HTMLElement).dataset.id);
+	if (editing && screen) setGroup(screen.id, screen.group === editing ? null : editing);
+});
+find("#add-group").addEventListener("click", () => {
+	addGroup().then(editGroup).catch(console.warn); // an empty group is of no use, so choose its screens right away
+});
 find("#arrange-open").addEventListener("click", () => setArranging(true));
 find("#arrange-done").addEventListener("click", () => setArranging(false));
 window.addEventListener("resize", drawLayout);
@@ -106,7 +164,8 @@ window.addEventListener("resize", drawLayout);
 onChange((change) => {
 	if (change !== "layout") return;
 	// The finger is ahead of the server.
-	const dragged = findItem(drag?.id);
+	const dragged = findScreen(drag?.id);
 	if (drag && dragged) Object.assign(dragged, { x: drag.x, y: drag.y });
+	drawGroups();
 	drawLayout();
 });

@@ -26,19 +26,20 @@ export type Entry = {
 	label: string;
 	// Only for whoever makes patterns, the menu treats them all the same.
 	// "each": every screen shows its own, around its own middle. "across": one big picture over all screens.
-	kind: "each" | "across";
+	// "groups": one picture over the screens of a group, and the same one for every group. All should become this.
+	kind: "each" | "across" | "groups";
 	options?: ("mazeSize" | "gridSize" | "pixelSize" | "tileSize" | "foldSize" | "moonSize" | "drawing")[]; // settings that only matter for this pattern. At most one size
 };
 
 export const catalog: Entry[] = [
 	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
-	{ pattern: maze, label: "Maze", kind: "each", options: ["mazeSize"] },
+	{ pattern: maze, label: "Maze", kind: "groups", options: ["mazeSize"] },
 	{ pattern: wavefunction, label: "Wavefunction", kind: "across", options: ["drawing", "pixelSize"] },
-	{ pattern: marbling, label: "Marbling", kind: "across" },
+	{ pattern: marbling, label: "Marbling", kind: "groups" },
 	{ pattern: moons, label: "Moons", kind: "each", options: ["moonSize"] },
 	{ pattern: bauhaus, label: "Bauhaus", kind: "across" },
 	{ pattern: hilbert, label: "Hilbert", kind: "each", options: ["foldSize"] },
-	{ pattern: lava, label: "Lava", kind: "across" },
+	{ pattern: lava, label: "Lava", kind: "groups" },
 	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
 	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },

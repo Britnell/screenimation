@@ -13,10 +13,12 @@ import { loadDrawing } from "./storage";
 // Top left corner and size, in CSS pixels of the shared canvas.
 export type Box = { x: number; y: number; width: number; height: number };
 export type Layout = {
-	screens: (Box & { id: string })[];
+	screens: (Box & { id: string; group?: string })[]; // without a group, a screen is on its own
 	bounds: Box;
-	center: { x: number; y: number };
+	groups: string[]; // the names of all of them, also those without screens
 };
+// Screens that show one picture together, or a single screen on its own. Here 0, 0 is the middle of the group.
+export type Group = { screens: (Box & { id: string })[]; bounds: Box };
 
 // The random choices of a pattern, shared with every screen. Each pattern adds its own.
 type Scene = { pattern: string };
@@ -24,9 +26,13 @@ export type Pattern<S extends Scene> = {
 	name: S["pattern"]; // also how the server and the menu refer to it
 	// Everything it draws, except the background. Only visible while the pattern is showing.
 	items: paper.Item;
+	// Every group of screens shows the same picture around its own middle, which is 0, 0. Larger groups show more of it.
+	// These patterns use groups instead of layout. The others don't know about groups yet, and draw in shared canvas
+	// coordinates.
+	grouped?: true;
 	// Master only, every frame: the next scene, or null to keep the current one.
 	next(current: S | null, now: number): S | null;
-	// Draws in shared canvas coordinates. The view is the part this screen looks at.
+	// Draws in the coordinates above. The view is the part this screen looks at.
 	draw(scene: S, now: number, view: Box): void;
 };
 
@@ -53,7 +59,12 @@ export let pattern = ""; // the name of the one that's showing
 // For wavefunction. Until someone chooses or edits one, every screen loads the default one by itself.
 // Null until then.
 export let drawing: Drawing | null = null;
-export let layout: Layout = { screens: [], bounds: { x: 0, y: 0, width: 0, height: 0 }, center: { x: 0, y: 0 } };
+export let layout: Layout = {
+	screens: [],
+	bounds: { x: 0, y: 0, width: 0, height: 0 },
+	groups: [],
+};
+export let groups: Group[] = []; // follows from the layout. Every screen is in exactly one
 export let master: string | undefined; // the id of a screen in the layout
 export const ownId = () => socket.id; // the same for this screen. It changes with every connection
 export const isConnected = () => socket.connected;
@@ -193,8 +204,31 @@ socket.on("identify", setIdentifying);
 // Sent right after "state", so the master is already up to date.
 socket.on("layout", (value: Layout) => {
 	layout = value;
+	groups = findGroups(value);
 	notify("layout");
 });
+
+function findGroups({ screens }: Layout): Group[] {
+	const members = new Map<string, Layout["screens"]>();
+	for (const screen of screens) {
+		const key = screen.group ?? screen.id; // names are a single letter, so they're never the same as an id
+		members.set(key, [...(members.get(key) ?? []), screen]);
+	}
+	return [...members.values()].map((list) => {
+		const left = Math.min(...list.map(({ x }) => x));
+		const top = Math.min(...list.map(({ y }) => y));
+		const width = Math.max(...list.map((screen) => screen.x + screen.width)) - left;
+		const height = Math.max(...list.map((screen) => screen.y + screen.height)) - top;
+		return {
+			screens: list.map((screen) => ({
+				...screen,
+				x: screen.x - left - width / 2,
+				y: screen.y - top - height / 2,
+			})),
+			bounds: { x: -width / 2, y: -height / 2, width, height },
+		};
+	});
+}
 
 function setPattern(value: string, newRun: number) {
 	pattern = value;
@@ -264,15 +298,18 @@ export function shareDrawing(value: Drawing) {
 	if (pattern !== "tile") choosePattern("wavefunction");
 }
 
-// Moves a screen, or the centre point if the id is "center".
+// Moves a screen, this one or any other.
 export function move(id: string, x: number, y: number) {
-	const item = id === "center" ? layout.center : layout.screens.find((screen) => screen.id === id);
+	const item = layout.screens.find((screen) => screen.id === id);
 	if (item) Object.assign(item, { x, y }); // already here, before the server replies
 	socket.emit("move", { id, x, y });
 }
 
-// Puts the centre point back in the middle of all screens.
-export const resetCenter = () => socket.emit("resetCenter");
+// The name of the new group, once it's in the layout.
+export const addGroup = (): Promise<string> => socket.emitWithAck("addGroup");
+export const removeGroup = (name: string) => socket.emit("removeGroup", name);
+// Null takes the screen out of its group.
+export const setGroup = (id: string, group: string | null) => socket.emit("setGroup", { id, group });
 
 // Asks every screen to show its number, until this one no longer wants it.
 let wantsNumbers = false;
@@ -348,6 +385,7 @@ export function play(all: Pattern<any>[]) {
 	const find = (name: string) => patterns.find((item) => item.name === name);
 	// Stays the same while disconnected. Null until this screen has joined.
 	let offset: { x: number; y: number } | null = null;
+	let groupOffset = { x: 0, y: 0 }; // the same, but from the middle of its group
 	// What is on screen. The previous run keeps moving until the first scene of the next one is here.
 	let shown: { scene: Scene; run: number } | null = null;
 	let sentAt = 0; // when this screen last sent a scene
@@ -370,6 +408,8 @@ export function play(all: Pattern<any>[]) {
 		// From the top left of all screens to the top left of this one.
 		const own = layout.screens.find(({ id }) => id === socket.id);
 		if (own) offset = { x: own.x - layout.bounds.x, y: own.y - layout.bounds.y };
+		const inGroup = groups.flatMap(({ screens }) => screens).find(({ id }) => id === socket.id);
+		if (inGroup) groupOffset = { x: inGroup.x, y: inGroup.y };
 		if (!offset || !layout.bounds.width) return;
 		if (brightness === 0) {
 			shown = null; // so there's no old picture to fade from after waking up
@@ -383,9 +423,10 @@ export function play(all: Pattern<any>[]) {
 		if (!shown) return;
 
 		const { width, height } = paper.view.size;
-		// Everything is drawn in shared canvas coordinates. Only the part this screen
-		// looks at is needed.
-		const { x: left, y: top } = offset;
+		// Only the part of the picture that this screen looks at is needed.
+		const current = shown.scene;
+		const playing = find(current.pattern);
+		const { x: left, y: top } = playing?.grouped ? groupOffset : offset;
 		const right = left + width;
 		const bottom = top + height;
 		paper.view.center = new paper.Point(left + width / 2, top + height / 2);
@@ -396,8 +437,7 @@ export function play(all: Pattern<any>[]) {
 			[left, bottom],
 		] as any;
 
-		const current = shown.scene;
 		for (const { name, items } of patterns) items.visible = name === current.pattern;
-		find(current.pattern)?.draw(current, now, { x: left, y: top, width, height });
+		playing?.draw(current, now, { x: left, y: top, width, height });
 	};
 }

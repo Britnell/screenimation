@@ -5,12 +5,15 @@ import { colorModes, defaultSettings, type Settings } from "../web/src/scripts/a
 
 type Size = { width: number; height: number };
 type Position = { x: number; y: number };
+// The group is the name of one that exists. Without one, a screen is on its own.
+type Placed = Position & { group?: string };
 // Top left corner and size on the shared canvas, both in CSS pixels for now. Y goes down.
-type Screen = Size & Position;
+type Screen = Size & Placed;
 
 const maxSilence = 120_000; // ms
 const maxSavedPositions = 100; // every new tab adds one
 const maxHistory = 100; // patterns
+const groupNames = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const minLead = 1.2; // how much faster a screen has to be to take over, as measurements vary
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -39,16 +42,17 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
 
   const screens = new Map<string, Screen>();
   const tabs = new Map<string, string>(); // of each screen. Stays the same when the page reloads, unlike the socket id
-  // Where each browser tab was last placed, so reloading or locking a phone keeps its place. Oldest first.
-  const savedPositions = new Map<string, Position>(
-    Object.entries(isObject(saved.positions) ? saved.positions : {}).filter((entry): entry is [string, Position] =>
+  // Screens in a group show one picture together. A new group has no screens yet.
+  const groups = new Set<string>(
+    isStrings(saved.groups) ? saved.groups.filter((name) => groupNames.includes(name)) : [],
+  );
+  // Where each browser tab was last placed and its group, so reloading or locking a phone keeps them. Oldest first.
+  const savedPositions = new Map<string, Placed>(
+    Object.entries(isObject(saved.positions) ? saved.positions : {}).filter((entry): entry is [string, Placed] =>
       isPosition(entry[1]),
     ),
   );
-  // The point that radial animations are drawn around, separate from the origin.
-  // In the middle of all screens until someone moves it.
-  let center: Position | null = isPosition(saved.center) ? saved.center : null;
-
+  for (const placed of savedPositions.values()) if (!groups.has(placed.group!)) delete placed.group;
   // The names of all patterns, in the order of the menu. Only the screens know them, so they send them.
   let patterns: string[] = [];
   // Which animation is showing. Any screen can change it. Until someone does, it's the first one.
@@ -77,10 +81,11 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
 
   const history: string[] = []; // what was shown before the current one, for the previous button. Latest last
 
-  const saveState = () => save({ settings, pattern, drawing, center, positions: Object.fromEntries(savedPositions) });
+  const saveState = () =>
+    save({ settings, pattern, drawing, groups: [...groups], positions: Object.fromEntries(savedPositions) });
 
   // The box around all screens. Its top left corner is the origin of the shared canvas.
-  function getBounds(): Screen {
+  function getBounds(): Size & Position {
     if (!screens.size) return { x: 0, y: 0, width: 0, height: 0 };
     const all = [...screens.values()];
     const x = Math.min(...all.map((s) => s.x));
@@ -101,7 +106,7 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     screens.set(id, screen);
     const tab = tabs.get(id)!;
     savedPositions.delete(tab); // or it would keep its old place in the order
-    savedPositions.set(tab, { x: screen.x, y: screen.y });
+    savedPositions.set(tab, { x: screen.x, y: screen.y, group: screen.group });
     if (savedPositions.size > maxSavedPositions) savedPositions.delete(savedPositions.keys().next().value!);
     saveState();
   }
@@ -110,9 +115,7 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
   // to get its own offset, so moving one screen never rewrites the others.
   function sendLayout() {
     const list = [...screens].map(([id, screen]) => ({ id, ...screen }));
-    const bounds = getBounds();
-    const middle = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-    app.emit("layout", { screens: list, bounds, center: center ?? middle });
+    app.emit("layout", { screens: list, bounds: getBounds(), groups: [...groups] });
   }
 
   // The fastest screen is the master, because some patterns take a lot of calculation.
@@ -236,8 +239,8 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
         // After a lost connection, the old one can seem alive for a while. It can't be the master.
         for (const [id, other] of tabs) if (other === tab && id !== socket.id) stalled.add(id);
         tabs.set(socket.id, tab);
-        const { x, y } = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
-        place(socket.id, { x, y, width, height });
+        const placed: Placed = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
+        place(socket.id, { x: placed.x, y: placed.y, group: placed.group, width, height });
         updateMaster();
         socket.emit("identify", identifying.size > 0);
       },
@@ -245,21 +248,39 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
 
     socket.on("identify", (on: unknown) => setIdentifying(socket.id, on === true));
 
-    // Any screen can move any other one, or the centre point.
+    // Any screen can move any other one.
     socket.on("move", ({ id, x, y }: Position & { id: string }) => {
       const screen = screens.get(id);
-      if (id === "center") {
-        center = { x, y };
-        saveState();
-      } else if (screen) place(id, { ...screen, x, y });
-      else return;
+      if (!screen) return;
+      place(id, { ...screen, x, y });
       sendLayout();
     });
 
-    // Puts the centre point back in the middle of all screens, where it stays when they move.
-    socket.on("resetCenter", () => {
-      center = null;
+    // Replies with the name of the new group, after every screen knows about it.
+    socket.on("addGroup", (reply: (name: string) => void) => {
+      const name = groupNames.find((name) => !groups.has(name));
+      if (!name) return;
+      groups.add(name);
       saveState();
+      sendLayout();
+      reply(name);
+    });
+
+    // Its screens are on their own again, also those that aren't here now.
+    socket.on("removeGroup", (name: string) => {
+      if (!groups.delete(name)) return;
+      for (const placed of [...screens.values(), ...savedPositions.values()]) {
+        if (placed.group === name) delete placed.group;
+      }
+      saveState();
+      sendLayout();
+    });
+
+    // Moves a screen to a group, or out of its group if that's null.
+    socket.on("setGroup", ({ id, group }: { id: string; group: string | null }) => {
+      const screen = screens.get(id);
+      if (!screen || (group !== null && !groups.has(group))) return;
+      place(id, { ...screen, group: group ?? undefined });
       sendLayout();
     });
 

@@ -1,15 +1,15 @@
 // Paper marbling: blobs slowly grow on water and push the older ink aside, and soft pulls stretch and stir it.
-// One big picture over all screens.
+// One big picture over all screens of a group. Every group shows the same one around its own middle.
 // The maths is from "Mathematical Marbling" (Lu, Jaffer and others), see https://people.csail.mit.edu/jaffer/Marbling/
 // There's no simulation. Each drop is an outline, and every later drop moves its points with one formula, and so
 // does every pull. So the picture follows from the list of those and the time, and is the same on every screen.
 import paper from "paper";
 import { palette, random } from "../../color";
-import { background, hue, layout, type Box, type Pattern } from "../canvas";
+import { background, groups, hue, type Box, type Pattern } from "../canvas";
 import { createSurface } from "../surface";
 
 type Point = { x: number; y: number };
-// Positions are absolute, in CSS pixels, and times are server time (ms).
+// Positions are from the middle of the group, in CSS pixels, and times are server time (ms).
 type Move = Point & {
 	id: number; // counts up, in the order they're applied
 	start: number;
@@ -82,16 +82,40 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 // ---- Choosing, on the master
 
 const phoneArea = 390 * 780;
-// Relative to one phone.
-const totalArea = () => layout.screens.reduce((sum, { width, height }) => sum + width * height, 0) / phoneArea;
 
-function pointOnScreen(): Point {
-	// Larger screens get more.
-	let left = Math.random() * totalArea() * phoneArea;
-	const screen = layout.screens.find(({ width, height }) => (left -= width * height) <= 0) ?? layout.screens[0];
+// The parts of the picture that any screen shows. Groups show the same picture, so their screens can overlap, but these
+// parts never do. Otherwise most drops would end up in the middle, which every group shows.
+function visibleParts(): Box[] {
+	const screens = groups.flatMap((group) => group.screens);
+	const sorted = (edges: number[]) => [...new Set(edges)].sort((a, b) => a - b);
+	const columns = sorted(screens.flatMap(({ x, width }) => [x, x + width]));
+	const rows = sorted(screens.flatMap(({ y, height }) => [y, y + height]));
+	const parts = columns.slice(1).flatMap((right, i) =>
+		rows.slice(1).map((bottom, j) => ({
+			x: columns[i],
+			y: rows[j],
+			width: right - columns[i],
+			height: bottom - rows[j],
+		})),
+	);
+	return parts.filter((part) => {
+		const x = part.x + part.width / 2;
+		const y = part.y + part.height / 2;
+		return screens.some((s) => x > s.x && x < s.x + s.width && y > s.y && y < s.y + s.height);
+	});
+}
+
+const areaOf = (parts: Box[]) => parts.reduce((sum, { width, height }) => sum + width * height, 0);
+// Relative to one phone.
+const totalArea = () => areaOf(visibleParts()) / phoneArea;
+
+function pointOnScreen(parts = visibleParts()): Point {
+	// Larger parts get more.
+	let left = Math.random() * areaOf(parts);
+	const part = parts.find(({ width, height }) => (left -= width * height) <= 0) ?? parts[0];
 	return {
-		x: screen.x + screen.width * Math.random(),
-		y: screen.y + screen.height * Math.random(),
+		x: part.x + part.width * Math.random(),
+		y: part.y + part.height * Math.random(),
 	};
 }
 
@@ -99,8 +123,9 @@ function pointOnScreen(): Point {
 // growing, because the ink there is stretched so much that it would whip around the new one.
 function freePlace(drops: Marbling["drops"], steps: Step[]) {
 	const latest = drops.filter(isDrop).slice(-Math.ceil(clamp(totalArea() * 4, 4, 16)));
+	const parts = visibleParts();
 	const options = Array.from({ length: 24 }, () => {
-		const { x, y } = pointOnScreen();
+		const { x, y } = pointOnScreen(parts);
 		const place = beforeSteps({ x, y }, steps);
 		const room = Math.min(500, ...latest.map((drop) => Math.hypot(drop.x - x, drop.y - y)));
 		return { place, score: room - 6 * Math.hypot(place.x - x, place.y - y) };
@@ -456,6 +481,7 @@ let start = 0; // of the scene it belongs to
 let inks: Ink[] = [];
 let lastFinished = 0; // ids
 let lastKnown = 0;
+let refinedFor: Point = { x: 0, y: 0 }; // the corner of the view at that time
 
 // Returns the steps that aren't finished yet.
 function update(scene: Marbling, now: number, view: Box) {
@@ -499,7 +525,9 @@ function update(scene: Marbling, now: number, view: Box) {
 			});
 		}
 	}
-	if (isNew) {
+	// A new place in the group shows other ink, which has only been refined where this screen was.
+	if (isNew || Math.hypot(view.x - refinedFor.x, view.y - refinedFor.y) > margin / 2) {
+		refinedFor = { x: view.x, y: view.y };
 		const final = stepsAt(drops, Infinity);
 		const finished = final.filter(({ id }) => id <= lastFinished);
 		const ahead = final.filter(({ id }) => id > lastFinished);
@@ -513,6 +541,7 @@ const surface = createSurface();
 export const marbling: Pattern<Marbling> = {
 	name: "marbling",
 	items: surface.items,
+	grouped: true,
 
 	next(current, now) {
 		if (!current) return firstScene(now);
@@ -520,12 +549,10 @@ export const marbling: Pattern<Marbling> = {
 	},
 
 	draw(scene, now, view) {
-		const { bounds } = layout;
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.base);
 		const context = surface.begin(view);
-		context.translate(-bounds.x, -bounds.y); // from here on, positions are absolute
-		const active = update(scene, now, { ...view, x: view.x + bounds.x, y: view.y + bounds.y });
+		const active = update(scene, now, view);
 
 		// The oldest first, as new drops can lie inside older ones.
 		for (const ink of inks) {

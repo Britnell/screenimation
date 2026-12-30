@@ -1,5 +1,7 @@
 ---
-// Where the screens are in the room. Covers the whole screen, as there has to be space for five of them.
+// Where the screens are in the room, and which ones form a group. Covers the whole screen, as there has to be space for
+// five of them.
+import Icon from "../Icon.astro";
 ---
 
 <section id="arrange" role="dialog" aria-label="Rearrange screens" tabindex="-1" hidden>
@@ -9,21 +11,36 @@
 			Done
 		</button>
 	</header>
-	<div id="layout">
-		<div id="center" data-id="center" title="Centre of the picture">
-			<svg viewBox="-24 -24 48 48">
-				<path d="M-20 0H-8M8 0H20M0 -20V-8M0 8V20"></path>
-				<circle r="4"></circle>
-			</svg>
-		</div>
-		<button id="reset-center" class="pill" hidden>
-			Reset centre
+	<div id="layout"></div>
+	<div id="groups">
+		<div id="group-list"></div>
+		<button id="add-group" class="pill">
+			Create group
 		</button>
 	</div>
-	<p class="soft">
-		Drag the screens to where they are in the room. Each one shows its number now. The filled one is this screen,
-		and the cross is the centre of the picture.
-	</p>
+	<template id="group-template">
+		<div class="group">
+			<button class="pill edit">
+				<span></span>
+				<Icon name="edit" />
+				<Icon name="check" />
+			</button>
+			<button class="round remove">
+				<Icon name="close" />
+			</button>
+		</div>
+	</template>
+	{/* On top of each other, so the map keeps its size when the other one shows. */}
+	<div id="hints" class="soft">
+		<p id="arrange-hint">
+			Drag the screens to where they are in the room. Each one shows its number now. The filled one is this
+			screen. Screens in a group show one picture together.
+		</p>
+		<p id="group-hint">
+			Tap screens to add them to group <span></span> or take them out. Tap the group again when it's finished. For
+			now, groups only work in Maze, Marbling and Lava.
+		</p>
+	</div>
 </section>
 
 <style is:global>
@@ -52,9 +69,16 @@
 		font-weight: 600;
 		letter-spacing: -0.01em;
 	}
-	#ui #arrange p {
+	#hints {
 		flex-shrink: 0;
+		display: grid;
 		margin-top: 0.75rem;
+	}
+	#hints p {
+		grid-area: 1 / 1;
+	}
+	#hints .hidden {
+		visibility: hidden;
 	}
 	#layout {
 		position: relative;
@@ -82,50 +106,81 @@
 		cursor: grab;
 		touch-action: none;
 	}
+	/* --group is the colour of the group, set by the script. */
+	#layout .screen small {
+		pointer-events: none; /* the screen itself is what can be tapped and dragged */
+		margin-top: 0.125rem;
+		padding: 0.125rem 0.4375rem;
+		border-radius: 0.625rem;
+		background: var(--group);
+		color: #fff;
+		font-size: 0.875rem;
+	}
 	#layout .own {
 		background: var(--text);
-		box-shadow: none;
 		color: var(--panel);
 	}
-	/* The part you can grab is larger than the cross. */
-	#center {
-		position: absolute;
-		z-index: 1;
-		width: 2.75rem;
+	#layout .grouped {
+		box-shadow: inset 0 0 0 3px var(--group);
+	}
+	/* While editing a group: its screens are filled with its colour, and the others can be added. */
+	#layout.grouping .screen {
+		cursor: pointer;
+	}
+	#layout .chosen {
+		background: var(--group);
+		box-shadow: none;
+		color: #fff;
+	}
+	#groups {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		flex-shrink: 0;
+		margin-top: 0.25rem;
+	}
+	#group-list {
+		display: contents;
+	}
+	/* Margins instead of gap, which old phones don't know. */
+	#groups .group,
+	#ui #add-group {
+		margin: 0.5rem 0.5rem 0 0;
+	}
+	#groups .group {
+		display: flex;
+		align-items: center;
+		border-radius: 1.375rem;
+		background: var(--field);
+		box-shadow: inset 0 0 0 2px var(--group);
+	}
+	#ui #groups .edit,
+	#ui #groups .remove {
+		background: none;
+	}
+	#ui #groups .edit {
+		display: flex;
+		align-items: center;
+		padding: 0 0.375rem 0 0.875rem;
+	}
+	#groups .edit span {
+		margin-right: 0.5rem;
+		font-weight: 600;
+	}
+	#groups .icon {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+	#ui #groups .remove {
+		width: 2.5rem;
 		height: 2.75rem;
-		margin: -1.375rem;
-		border-radius: 50%;
-		cursor: move;
-		cursor: grab;
-		touch-action: none;
 	}
-	#center svg {
-		position: relative;
-		display: block;
-		width: 100%;
-		height: 100%;
-		fill: var(--text);
-		stroke: var(--text);
-		stroke-width: 3;
-		stroke-linecap: round;
-		pointer-events: none;
+	#groups .group.editing {
+		background: var(--group);
+		color: #fff;
 	}
-	#center::before {
-		content: "";
-		position: absolute;
-		top: 0.375rem;
-		right: 0.375rem;
-		bottom: 0.375rem;
-		left: 0.375rem;
-		border-radius: 50%;
-		background: var(--panel);
-	}
-	/* Over the map, so nothing moves when it appears. */
-	#ui #reset-center {
-		position: absolute;
-		z-index: 2;
-		right: 0.5rem;
-		bottom: 0.5rem;
-		background: var(--panel);
+	#groups .group:not(.editing) .edit .icon:last-child,
+	#groups .group.editing .edit span + .icon {
+		display: none;
 	}
 </style>

@@ -3,10 +3,10 @@
 // sometimes detach, and sink back. Everything that gets close flows together without hard edges.
 import paper from "paper";
 import { random, shadeOf, toCss } from "../../color";
-import { background, hue, layout, type Pattern } from "../canvas";
+import { background, groups, hue, type Pattern } from "../canvas";
 
-// A loose circle that rises and sinks once. Sizes are CSS pixels, and x is in the same coordinates
-// as the screens. Heights are from the lava level, which is the centre point.
+// A loose circle that rises and sinks once. Sizes are CSS pixels, and x is from the middle of the
+// group. Heights are from the lava level, which is the middle too.
 type Blob = {
 	x: number; // halfway through its time at the top
 	drift: number; // sideways, in pixels per second. Negative is to the left
@@ -69,15 +69,16 @@ function flameAt(index: number, seconds: number) {
 
 const lavaPath = new paper.CompoundPath({ fillRule: "evenodd" });
 
+const widest = () => Math.max(...groups.map(({ bounds }) => bounds.width));
+
 function nextBlob(now: number): Blob {
-	const screen = layout.screens[Math.floor(Math.random() * layout.screens.length)];
 	const radius = random(35, 80);
 	// Low enough that most of them touch the flames again.
-	const room = (layout.center.y - layout.bounds.y) * 0.6;
+	const room = Math.min(...groups.map(({ bounds }) => bounds.height / 2)) * 0.6;
 	const height = random(40, Math.min(Math.max(room, 100), 210));
 	const distance = depthOf(radius) + height;
 	return {
-		x: screen.x + random(0, screen.width),
+		x: random(-0.5, 0.5) * widest(),
 		// Always slower than it rises and sinks.
 		drift: random(8, 18) * (Math.random() < 0.5 ? -1 : 1),
 		radius,
@@ -195,6 +196,7 @@ function outline(
 export const lava: Pattern<Lava> = {
 	name: "lava",
 	items: lavaPath,
+	grouped: true,
 
 	// Add a blob every few seconds, more often with more screens. They all sink within a minute,
 	// so there's no need for a maximum.
@@ -204,14 +206,13 @@ export const lava: Pattern<Lava> = {
 		return {
 			pattern: "lava",
 			blobs: [...blobs, nextBlob(now)],
-			next: now + random(5000, 10000) / layout.screens.length,
+			next: now + random(5000, 10000) / Math.max(widest() / 400, 1), // for every width of a phone
 		};
 	},
 
 	draw({ blobs }, now, view) {
-		const { bounds, center } = layout;
 		const seconds = now / 1000;
-		const level = center.y - bounds.y;
+		const level = 0;
 		background.fillColor = new paper.Color(toCss(shadeOf(hue, 0)));
 
 		// Too far to the side to be visible or pull on anything visible.
@@ -228,7 +229,7 @@ export const lava: Pattern<Lava> = {
 		const nearFlames = flames.filter(isNear);
 		const circles = blobs
 			.map((blob) => ({
-				x: blob.x - bounds.x + (blob.drift * (now - blob.start - blob.rise - blob.float / 2)) / 1000,
+				x: blob.x + (blob.drift * (now - blob.start - blob.rise - blob.float / 2)) / 1000,
 				y: level - heightAt(blob, now),
 				radius: blob.radius,
 				// Wider and flatter, then narrower and taller.

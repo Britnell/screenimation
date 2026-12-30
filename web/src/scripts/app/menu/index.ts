@@ -20,7 +20,7 @@ import { showConfig, tickConfig } from "./config";
 import { tickDevice } from "./device";
 import { find, findAll } from "./dom";
 import { scrollToCurrent, showPatterns } from "./patterns";
-import { isArranging, setArranging } from "./screens";
+import { finishArranging, isArranging, setArranging } from "./screens";
 import { tickSleep } from "./sleep";
 import { updateTint } from "./tint";
 
@@ -166,7 +166,7 @@ ui.addEventListener("click", (event) => {
 
 document.addEventListener("keydown", (event) => {
 	if (event.defaultPrevented || isEditorOpen() || event.metaKey || event.ctrlKey || event.altKey) return;
-	if (event.key === "Escape" && isOpen()) isArranging() ? setArranging(false) : closeMenu();
+	if (event.key === "Escape" && isOpen()) isArranging() ? finishArranging() : closeMenu();
 	if (event.repeat || event.target === picker) return;
 	const key = event.key.toLowerCase(); // also with caps lock
 	if (key === "m") isOpen() ? closeMenu() : openMenu();
