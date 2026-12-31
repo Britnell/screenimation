@@ -36,7 +36,6 @@ const slope = { min: 0.25, max: 0.45 }; // enough to always see some of the fron
 // Sorted by slope, every second shape on the way up and the others on the way down. So the ground tilts as little as
 // possible from one to the next, also from the last to the first. Stairs are the steepest.
 const order: Shape[] = ["pyramids", "valley", "diamonds", "cubes", "stairs", "ridges", "rings", "skyline"];
-const diamondsChance = 0.3; // of showing the illusion with diamonds instead of cubes
 const cubeSize = 36; // of a cube's edge, in CSS pixels at the normal size setting. The same for every shape, so the view never zooms
 const normalSize = 60; // that size setting. Others zoom in or out
 const rest = 0.75; // how strongly columns hold on to whole heights, from 0 to below 1
@@ -303,36 +302,35 @@ function slopesOf({ shape, slope }: Look) {
 
 // The look at this place in the order, which goes round and round.
 function lookAt(place: number, start: number): Look {
-	const shape = order[(place + order.length) % order.length];
-	if (shape !== "cubes") return lookOf(shape, false, start);
-	return lookOf(Math.random() < diamondsChance ? "diamonds" : "cubes", true, start); // cubes are only for the illusion
+	return lookOf(order[(place + order.length) % order.length], start);
 }
 
-const placeOf = ({ shape, slope }: Look) => order.indexOf(slope === 1 ? "cubes" : shape);
+const placeOf = ({ shape }: Look) => order.indexOf(shape);
 
-function heightFor(shape: Shape, isIllusion: boolean) {
+function heightFor(shape: Shape) {
 	if (shape === "pyramids") return (pyramids.steps + pyramids.stolen) * pyramids.slope + pyramids.wave;
 	if (shape === "skyline") return skyline.height;
 	if (shape === "ridges") return ridges.height + ridges.wave;
 	if (shape === "stairs") return heightOfStairs;
 	if (shape === "valley") return heightOfValley;
-	if (isIllusion) return 1;
+	if (shape === "cubes") return 1;
 	return Math.round(random(shape === "rings" ? 3 : 2, 4));
 }
 
-function lookOf(shape: Shape, isIllusion: boolean, start: number): Look {
+function lookOf(shape: Shape, start: number): Look {
 	let ownSlope = random(slope.min, slope.max);
 	if (["skyline", "pyramids"].includes(shape)) ownSlope = 0; // so roofs, steps and the ground are flat
 	if (shape === "valley") ownSlope = valley.slope;
 	if (shape === "ridges") ownSlope = ridges.slope;
+	if (shape === "cubes") ownSlope = 1; // so every face has the same size, for the illusion
 	const { min, max } = lengths[shape] ?? lengths.other;
 	return {
 		shape,
-		height: heightFor(shape, isIllusion),
+		height: heightFor(shape),
 		length: Math.round(random(min, max)),
 		direction: Math.random() < 0.5 ? -1 : 1,
 		seed: Math.floor(Math.random() * 1000),
-		slope: isIllusion ? 1 : ownSlope,
+		slope: ownSlope,
 		start,
 	};
 }
@@ -349,8 +347,7 @@ function heightAt(look: Look, x: number, y: number, now: number) {
 // Logs the shape whenever it starts or stops changing, to see which one is which.
 let logged = "";
 function logShape({ from, to }: Blocks, progress: number) {
-	const name = ({ shape, slope }: Look) => (slope === 1 ? `${shape} (illusion)` : shape);
-	const text = progress <= 0 ? name(from) : progress >= 1 ? name(to) : `${name(from)} → ${name(to)}`;
+	const text = progress <= 0 ? from.shape : progress >= 1 ? to.shape : `${from.shape} → ${to.shape}`;
 	if (text === logged) return;
 	logged = text;
 	console.log(`blocks: ${text}`);
