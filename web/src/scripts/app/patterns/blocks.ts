@@ -39,7 +39,16 @@ const order: Shape[] = ["pyramids", "valley", "diamonds", "cubes", "stairs", "ri
 const cubeSize = 36; // of a cube's edge, in CSS pixels at the normal size setting. The same for every shape, so the view never zooms
 const normalSize = 60; // that size setting. Others zoom in or out
 const rest = 0.75; // how strongly columns hold on to whole heights, from 0 to below 1
-const cubes = { move: 4400, hold: 2500 }; // for every step of the cubes shape, and how long larger shapes stay (ms)
+const cubes = {
+	step: 5000, // from one third of the columns starting to move to the next (ms)
+	overlap: 0.33, // how much longer than a step each column moves, in steps. So the next ones start before it's done, and nothing ever stops
+	// The same as step, but through the plain grid, in steps. Below 1, as moves start and end gently, so the grid would seem
+	// to pause. Lower makes it shorter, and less flat.
+	grid: 0.6,
+	// How much later each next column (x, to the right) and row (y, down) on the screen is (ms). Random between these for
+	// each, and to either side. So one part of the picture is always a bit ahead, and every change sweeps across it.
+	late: { min: 90, max: 200 },
+};
 const pyramids = {
 	steps: 4, // of each pyramid, when all are equally large
 	slope: 1, // how high a step is, in cubes. Just low enough that they don't hide those behind them
@@ -116,16 +125,6 @@ function zigzag(value: number) {
 	return part < 0.5 ? part * 2 : 2 - part * 2;
 }
 const swing = (value: number) => (1 - Math.cos(value * 2 * Math.PI)) / 2; // the same, but round
-
-// How many steps of the cubes shape are done, six until it starts over. At 1 and 4 all columns are equally high, which is
-// a plain grid, so it only slows down there. In between they form larger shapes, which stay for a moment.
-function cubeSteps(time: number) {
-	const { move, hold } = cubes;
-	const half = 3 * move + 2 * hold;
-	const turn = Math.floor(time / half);
-	const part = time - turn * half;
-	return turn * 3 + clamp(part / (2 * move)) * 2 + clamp((part - 2 * move - hold) / move);
-}
 
 // How many rings the large pyramids have taken from their neighbours, this long after the start.
 function stolenRings(elapsed: number) {
@@ -236,11 +235,16 @@ const shapes = {
 	skyline: (x: number, y: number, time: number, { seed, height }: Look) =>
 		floorsAt(x, y, Math.abs(time) * period, seed) / height,
 	// Every third column rises by one cube, then the next third, then the rest, and then they sink in the same order.
-	// With the illusion, every step turns some of the cubes inside out. See cubeSteps for
-	// the timing.
-	cubes: (x: number, y: number, time: number) => {
+	// With the illusion, every step turns some of the cubes inside out. In between, all columns are almost equally
+	// high for a moment, which is a plain grid.
+	cubes: (x: number, y: number, time: number, { seed }: Look) => {
+		const { step, overlap, grid, late } = cubes;
+		const half = 2 + grid; // steps from one plain grid to the next
+		const chance = (i: number) => hash(i, 0, seed);
+		const lateBy = (i: number) => mix(late.min, late.max, chance(i)) * (chance(i + 1) < 0.5 ? -1 : 1);
+		const steps = (time * period - (x - y) * lateBy(1) - (x + y) * lateBy(3)) / step;
 		const turn = (((x - y) % 3) + 3) % 3;
-		return clamp((zigzag((cubeSteps(time * period) - turn) / 6) - 0.5) * 3 + 0.5);
+		return ease(((zigzag((steps - turn) / (2 * half)) - 0.5) * half) / (1 + overlap) + 0.5);
 	},
 };
 
@@ -340,7 +344,7 @@ const restAtWhole = (value: number) => value - (rest * Math.sin(value * 2 * Math
 
 function heightAt(look: Look, x: number, y: number, now: number) {
 	const height = shapes[look.shape](x, y, (now / period) * look.direction, look) * look.height;
-	const isSmooth = ["pyramids", "ridges", "stairs", "valley"].includes(look.shape); // columns that rest would spoil these
+	const isSmooth = ["pyramids", "ridges", "stairs", "valley", "cubes"].includes(look.shape); // columns that rest would spoil these
 	return (isSmooth ? height : restAtWhole(height)) - look.height / 2; // around 0, to stay in the middle
 }
 
