@@ -1,11 +1,11 @@
 // Saves drawings as images in the web app's folder of templates.
-import { writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
 const greys = [0, 128, 255, 64, 191]; // of each shade. loadTemplate in the web app turns them back into shades
 const maxSize = 256;
 
-type Pixels = { width: number; height: number; shades: number[] };
+type Pixels = { id?: unknown; width: number; height: number; shades: number[] };
 
 function isPixels(value: any): value is Pixels {
   const isSize = (size: unknown) => Number.isInteger(size) && (size as number) > 0 && (size as number) <= maxSize;
@@ -42,10 +42,16 @@ function toPng({ width, height, shades }: Pixels) {
   ]);
 }
 
-// Uses the first free name, px1, px2 and so on, so it never replaces an image. Returns that name.
-export function saveImage(value: unknown, folder: URL): string {
+// Overwrites the image that the drawing came from, or else uses the first free name: px1, px2 and so on. Returns the name.
+export function saveImage(value: unknown, overwrite: boolean, folder: URL): string {
   if (!isPixels(value)) throw new Error("not a drawing");
   const png = toPng(value);
+  if (overwrite) {
+    const file = `${value.id}.png`;
+    if (!readdirSync(folder).includes(file)) throw new Error(`there's no ${file}`); // so it can't write anywhere else
+    writeFileSync(new URL(encodeURIComponent(file), folder), png);
+    return String(value.id);
+  }
   for (let number = 1; ; number++) {
     try {
       writeFileSync(new URL(`px${number}.png`, folder), png, { flag: "wx" });

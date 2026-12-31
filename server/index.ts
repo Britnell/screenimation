@@ -32,13 +32,13 @@ color.on("connection", (socket) => {
 const store = createStore(new URL("state.json", import.meta.url));
 startApp(io.of("/app"), store.load(), store.save);
 
-// Replies with the name of the new image, or null if it couldn't be saved.
+// Replies with the name of the image, or null if it couldn't be saved.
 const templates = new URL("../web/public/wfc/", import.meta.url);
 io.of("/app").on("connection", (socket) => {
-  socket.on("saveImage", (drawing: unknown, reply?: (name: string | null) => void) => {
+  socket.on("saveImage", (drawing: unknown, overwrite: unknown, reply?: (name: string | null) => void) => {
     let name: string | null = null;
     try {
-      name = saveImage(drawing, templates);
+      name = saveImage(drawing, overwrite === true, templates);
     } catch (error) {
       console.warn("can't save the image", error);
     }

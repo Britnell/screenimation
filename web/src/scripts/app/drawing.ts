@@ -35,7 +35,7 @@ export function resizeDrawing(drawing: Drawing, width: number, height: number): 
 // as server/images.ts saves them.
 export async function loadTemplate(id: string): Promise<Drawing> {
 	const image = new Image();
-	image.src = `/wfc/${id}.png`;
+	image.src = `/wfc/${id}.png?${Date.now()}`; // or the browser may show the old one after overwriting it
 	await image.decode();
 	const canvas = document.createElement("canvas");
 	const width = (canvas.width = image.naturalWidth);

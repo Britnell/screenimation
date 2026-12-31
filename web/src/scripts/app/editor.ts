@@ -56,7 +56,7 @@ export function openEditor(
 	colors = shadeColors(hue);
 	onDone = done;
 	onSaveImage = saveImage;
-	imageButton.textContent = "Save as image";
+	imageButton.textContent = image ? "Overwrite image" : "Save image";
 	removal = canRemove;
 	askToRemove(false);
 	drawAll();
@@ -73,7 +73,7 @@ export function openEditor(
 
 export const isEditorOpen = () => !editor.hidden;
 
-const isSame = (a: Drawing, b: Drawing) =>
+export const isSame = (a: Drawing, b: Drawing) =>
 	a.width === b.width && a.height === b.height && a.shades.every((value, i) => value === b.shades[i]);
 
 function close() {

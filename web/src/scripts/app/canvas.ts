@@ -327,9 +327,9 @@ export function shareDrawing(value: Drawing) {
 	if (pattern !== "tile") choosePattern("wavefunction");
 }
 
-// The server saves it as an image in public/wfc, so it becomes a template. Returns the id of that.
-export async function saveImage(value: Drawing): Promise<string> {
-	const id: string | null = await socket.timeout(5000).emitWithAck("saveImage", value);
+// The server saves it as an image in public/wfc, as a new template or over its own one. Returns the id of that.
+export async function saveImage(value: Drawing, overwrite: boolean): Promise<string> {
+	const id: string | null = await socket.timeout(5000).emitWithAck("saveImage", value, overwrite);
 	if (!id) throw new Error("the server couldn't save the image");
 	return id;
 }

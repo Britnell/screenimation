@@ -1,7 +1,7 @@
 // The drawings for wavefunction and tile: the templates, the user's own ones, and the buttons to edit them.
 import { drawing, hue, onChange, saveImage, shareDrawing } from "../canvas";
 import { loadTemplate, newDrawing, shadeColors, type Drawing } from "../drawing";
-import { openEditor } from "../editor";
+import { isSame, openEditor } from "../editor";
 import { deleteDrawing, listDrawings, loadDrawing, saveDrawing } from "../storage";
 import { find } from "./dom";
 import { onTint } from "./tint";
@@ -65,7 +65,7 @@ function createButton({ id }: Drawing) {
 	button.addEventListener("click", () => {
 		const chosen = shown.find((item) => item.id === id);
 		if (!chosen) return;
-		if (id === drawing?.id) edit(chosen);
+		if (id === drawing?.id) edit(chosen).catch(warn);
 		else shareDrawing(chosen);
 	});
 	return button;
@@ -92,22 +92,27 @@ function colorThumbnails(force = false) {
 
 async function edit(original: Drawing) {
 	const { id } = original;
-	const image = isTemplate(id) ? await loadTemplate(id).catch(warn) : undefined;
+	const image = isTemplate(id) ? await loadTemplate(id) : undefined;
 	const save = async (edited: Drawing) => {
 		await saveDrawing(edited).catch((error) => console.warn("can't save the drawing", error));
 		shareDrawing(edited);
 	};
-	// Becomes a new template, next to the original.
+	// Overwrites the image of a template. Your own drawing becomes a new template.
 	const saveAsImage = async (edited: Drawing) => {
-		const id = await saveImage(edited);
-		// The web server can take a moment to notice the new file. If it takes longer, it's in the list after a reload.
-		for (let tries = 0; tries < 10 && !isTemplate(id); tries++) {
-			await loadTemplate(id).then(
-				() => templates.push(id),
-				() => new Promise((resolve) => setTimeout(resolve, 300)),
-			);
+		const savedId = await saveImage(edited, isTemplate(id));
+		const saved = { ...edited, id: savedId, name: savedId };
+		// The web server can take a moment to notice the file. The copy in this browser is only deleted once the image is
+		// there and has the same pixels.
+		for (let tries = 0; tries < 10; tries++) {
+			const loaded = await loadTemplate(savedId).catch(() => null);
+			if (loaded && isSame(loaded, saved)) {
+				if (!isTemplate(savedId)) templates.push(savedId);
+				await deleteDrawing(id).catch(warn);
+				break;
+			}
+			await new Promise((resolve) => setTimeout(resolve, 300));
 		}
-		shareDrawing({ ...edited, id, name: id });
+		shareDrawing(saved);
 	};
 	// A template goes back to its original, and your own drawing makes way for the first template.
 	const remove = async () => {
@@ -117,20 +122,13 @@ async function edit(original: Drawing) {
 		else showDrawings(); // another device has chosen a different one in the meantime
 	};
 	const label = isTemplate(id) ? "Use original" : "Delete drawing";
-	openEditor(
-		original,
-		hue,
-		save,
-		saveAsImage,
-		savedIds.includes(id) ? { label, remove } : undefined,
-		image ?? undefined,
-	);
+	openEditor(original, hue, save, saveAsImage, savedIds.includes(id) ? { label, remove } : undefined, image);
 }
 
 newButton.addEventListener("click", () => {
 	// One more than the highest, as earlier ones can be deleted.
 	const numbers = shown.map(({ name }) => Number(name.replace("Drawing ", ""))).filter(Number.isFinite);
-	edit(newDrawing(`Drawing ${Math.max(0, ...numbers) + 1}`));
+	edit(newDrawing(`Drawing ${Math.max(0, ...numbers) + 1}`)).catch(warn);
 });
 onTint(() => colorThumbnails());
 onChange((change) => {
