@@ -33,16 +33,16 @@ export type Entry = {
 };
 
 export const catalog: Entry[] = [
-	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
 	{ pattern: maze, label: "Maze", kind: "groups", options: ["mazeSize"] },
-	{ pattern: wavefunction, label: "Wavefunction", kind: "across", options: ["drawing", "pixelSize"] },
-	{ pattern: marbling, label: "Marbling", kind: "groups" },
 	{ pattern: blocks, label: "Blocks", kind: "groups", options: ["blockSize"] },
 	{ pattern: moons, label: "Moons", kind: "groups", options: ["moonSize"] },
+	{ pattern: wavefunction, label: "Wavefunction", kind: "across", options: ["drawing", "pixelSize"] },
+	{ pattern: arms, label: "Arms", kind: "each", options: ["gridSize"] },
+	{ pattern: marbling, label: "Marbling", kind: "groups" },
+	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: bauhaus, label: "Bauhaus", kind: "groups" },
 	{ pattern: hilbert, label: "Hilbert", kind: "groups", options: ["foldSize"] },
 	{ pattern: lava, label: "Lava", kind: "groups" },
-	{ pattern: gates, label: "Gates", kind: "each" },
 	{ pattern: sunflower, label: "Sunflower", kind: "each" },
 	{ pattern: tile, label: "Tile", kind: "each", options: ["drawing", "tileSize"] },
 	{ pattern: weave, label: "Weave", kind: "each" },
