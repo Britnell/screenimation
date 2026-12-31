@@ -1,6 +1,6 @@
 // A grid of moons that fills the screen, all waxing and waning forever at about the same speed. Only how far along
-// each one is differs. Neighbours are always close to each other, so together they show one large, clear shape: bands,
-// arrows, rings, diamonds or a spiral, which travels as the moons change.
+// each one is differs. Neighbours are always close to each other, so together they show one large, clear shape: diagonal
+// waves, arrows, rings, diamonds or a spiral, which travels as the moons change.
 // Every shape stays for a bit and then turns into another one. Every moon gets there by running faster or slower for a
 // while, whichever is shorter, so it's never more than half a cycle away.
 // All moons turn around the same axis, which very slowly turns. As in arms, it slowly tilts across and down: moons
@@ -16,6 +16,8 @@ import { background, groups, hue, moonSize, type Box, type Pattern } from "../ca
 import { continueDrift, driftAt, ease, firstDrift, gridOf, type Drift, type DriftOptions, type Skew } from "../drift";
 import { createSurface } from "../surface";
 
+type Wave = { height: number; length: number; shift: number }; // in cycles, in moons, and in radians
+
 // The shape: how far ahead each moon is of the one before it, in full cycles, so 0.1 repeats every 10 moons.
 type Look = {
 	shape: string; // its name, so the next one is different
@@ -25,6 +27,9 @@ type Look = {
 	round: number; // from the middle outwards, in circles
 	diamond: number; // the same, but in diamonds
 	spiral: number; // 1 or -1 for a spiral that way round, or 0
+	wave: Wave | null; // bends the lines of across and down
+	turn: number; // how far those lines turn around the middle while it's showing, in radians. Negative is the other way
+	start: number; // when it starts to appear, in server time (ms)
 };
 type Moons = {
 	pattern: "moons";
@@ -50,6 +55,13 @@ const breath = 4 * 60_000; // for the spacing to go from the smallest to the lar
 // Cycles per moon. With less, a whole phone is light or dark at once. With more, neighbours differ so much that it
 // looks like noise.
 const gradient = { min: 0.07, max: 0.12 };
+// The wave runs along the diagonal lines, so they all bend in the same way and stay equally wide.
+const bend = {
+	steepness: { min: 0.25, max: 0.42 }, // where it's steepest. With more, lines get visibly thinner there
+	length: { min: 12, max: 18 }, // in moons. A phone shows about 4 by 9 at the largest size
+};
+const diagonalTurn = (10 * Math.PI) / 180; // while it's showing, in radians
+const showing = change + hold + change; // from when a shape starts to appear until it's gone (ms)
 const maxSameness = 0.55; // how much all moons of a screen can be alike, from 0 (every phase as common) to 1 (all the same)
 const accentChance = 0.03; // for each moon, every cycle
 
@@ -75,31 +87,45 @@ const mix = (from: number, to: number, progress: number) => from + (to - from) *
 const either = () => (Math.random() < 0.5 ? -1 : 1);
 const pick = <T>(options: T[]) => options[Math.floor(Math.random() * options.length)];
 
-// One shape at a time, as several on top of each other look like noise.
-function randomLook(): Look {
-	const none = { across: 0, down: 0, sides: 0, round: 0, diamond: 0, spiral: 0 };
+// One of every shape, in the order that the arrow keys go through. Only one shape at a time, as several on top of each
+// other look like noise.
+function randomLooks(start: number): Look[] {
+	const none = { across: 0, down: 0, sides: 0, round: 0, diamond: 0, spiral: 0, wave: null, turn: 0, start };
 	const amount = random(gradient.min, gradient.max) * either();
 	const slope = random(Math.PI / 6, Math.PI / 3); // of diagonal bands and arrows
 	const [level, steep] = [Math.cos(slope) * amount * either(), Math.sin(slope) * amount];
-	return pick<Look>([
-		{ ...none, shape: "bands", down: amount },
-		{ ...none, shape: "diagonal", across: level, down: steep },
+	const length = random(bend.length.min, bend.length.max);
+	const height = (random(bend.steepness.min, bend.steepness.max) * length * Math.abs(amount)) / (2 * Math.PI);
+	const wave = { height, length, shift: random(0, 2 * Math.PI) };
+	return [
+		{ ...none, shape: "diagonal", across: level, down: steep, wave, turn: diagonalTurn * either() },
 		{ ...none, shape: "arrows", sides: level, down: steep },
 		{ ...none, shape: "rings", round: amount },
 		{ ...none, shape: "diamonds", diamond: amount },
 		{ ...none, shape: "spiral", round: amount, spiral: either() },
-	]);
+	];
 }
 
-// How far ahead a moon is, in cycles, from 0 up to 1. This is the whole shape. It only depends on the place in the
-// grid, so it stays the same while the grid skews.
-function aheadAt({ across, down, sides, round, diamond, spiral }: Look, column: number, row: number) {
+// The part of the shape that is made of parallel lines, after turning them around the middle by this angle.
+function linesAt({ across, down, wave }: Look, angle: number, column: number, row: number) {
+	const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+	const x = column * cos + row * sin;
+	const y = row * cos - column * sin;
+	const ahead = across * x + down * y;
+	if (!wave) return ahead;
+	const along = (across * y - down * x) / Math.hypot(across, down); // how far along the line, in moons
+	return ahead + wave.height * Math.sin((along / wave.length) * 2 * Math.PI + wave.shift);
+}
+
+// How far ahead a moon is, in cycles, from 0 up to 1. This is the whole shape, before it turns. It only depends on the
+// place in the grid, so it stays the same while the grid skews.
+function aheadAt(look: Look, column: number, row: number) {
+	const { sides, round, diamond, spiral } = look;
 	// All the way round a spiral is exactly one cycle, so there's no cut. Its middle isn't exactly on a moon, as that
 	// would have no angle.
 	const turned = Math.atan2(row - 0.01, column - 0.01) / (2 * Math.PI);
 	const ahead =
-		across * column +
-		down * row +
+		linesAt(look, 0, column, row) +
 		sides * Math.abs(column) +
 		round * Math.hypot(column, row) +
 		diamond * (Math.abs(column) + Math.abs(row)) +
@@ -107,23 +133,35 @@ function aheadAt({ across, down, sides, round, diamond, spiral }: Look, column: 
 	return ahead - Math.floor(ahead);
 }
 
-// The same while one look turns into another. Extra is how many cycles further it ends than the next look starts, when
-// the shortest way passes a new moon.
-function aheadBetween(from: Look, to: Look, progress: number, column: number, row: number) {
-	const before = aheadAt(from, column, row);
-	const after = aheadAt(to, column, row);
-	const extra = Math.round(before - after);
-	return { before, extra, ahead: mix(before, after + extra, progress) };
+// How much further ahead it is because the shape has turned since it started. This is never cut off to stay below 1, or
+// a moon would suddenly be in another cycle, and could change colour.
+function turnedAhead(look: Look, time: number, column: number, row: number) {
+	if (!look.turn) return 0;
+	const angle = (look.turn * (time - look.start)) / showing;
+	return linesAt(look, angle, column, row) - linesAt(look, 0, column, row);
+}
+
+// The same while one look turns into another, from start on. Extra is how many cycles further it ends than the next look
+// starts, when the shortest way passes a new moon. First is where it was when the current look started to hold.
+function aheadBetween(from: Look, to: Look, start: number, time: number, column: number, row: number) {
+	const [fromAhead, toAhead] = [aheadAt(from, column, row), aheadAt(to, column, row)];
+	const before = (at: number) => fromAhead + turnedAhead(from, at, column, row);
+	const after = (at: number) => toAhead + turnedAhead(to, at, column, row);
+	// Always from the same moment, as it can't change on the way.
+	const halfway = start + change / 2;
+	const extra = Math.round(before(halfway) - after(halfway));
+	const ahead = mix(before(time), after(time) + extra, ease((time - start) / change));
+	return { first: before(start - hold), extra, ahead };
 }
 
 // Which cycle a moon is in, and how far.
 function cycleAt({ from, to, start }: Moons, now: number, column: number, row: number) {
-	const { before, extra, ahead } = aheadBetween(from, to, ease((now - start) / change), column, row);
+	const { first, extra, ahead } = aheadBetween(from, to, start, now, column, row);
 	const cycles = now / cycle + ahead;
 	const whole = Math.floor(cycles);
 	// Leaves out the extra cycle from the first new moon on, when nobody can see the colour change. There's always one,
 	// as holding and changing together take longer than a cycle and a half.
-	const isFirst = whole <= Math.floor((start - hold) / cycle + before);
+	const isFirst = whole <= Math.floor((start - hold) / cycle + first);
 	return { count: isFirst ? whole : whole - extra, phase: cycles - whole };
 }
 
@@ -141,14 +179,14 @@ const moonsIn = (view: Box, spacing: number, skew: Skew, extra = 0) =>
 	});
 
 // Whether some screen would be mostly light or dark at once, halfway or once it's there.
-function isTooSame(from: Look, to: Look, spacing: number) {
+function isTooSame(from: Look, to: Look, start: number, spacing: number) {
 	const screens = groups.flatMap((group) => group.screens);
 	return screens.some((screen) => {
 		const places = moonsIn(screen, spacing, { x: 0, y: 0 });
 		return [0.5, 1].some((progress) => {
 			let [x, y] = [0, 0];
 			for (const { column, row } of places) {
-				const angle = aheadBetween(from, to, progress, column, row).ahead * 2 * Math.PI;
+				const angle = aheadBetween(from, to, start, start + change * progress, column, row).ahead * 2 * Math.PI;
 				x += Math.cos(angle);
 				y += Math.sin(angle);
 			}
@@ -157,10 +195,28 @@ function isTooSame(from: Look, to: Look, spacing: number) {
 	});
 }
 
-// A different shape that the current one can turn into well, or just a different one if there's none.
-function nextLook(from: Look | null, now: number): Look {
-	const looks = Array.from({ length: 40 }, randomLook).filter(({ shape }) => shape !== from?.shape);
-	return looks.find((look) => !isTooSame(from ?? look, look, spacingAt(now))) ?? looks[0];
+// A different shape that the current one can turn into well, or just a different one if there's none. Or this shape.
+// It starts to appear at start.
+function nextLook(from: Look | null, now: number, start: number, shape?: string): Look {
+	const looks = Array.from({ length: 40 }, () =>
+		pick(randomLooks(start).filter((look) => (shape ? look.shape === shape : look.shape !== from?.shape))),
+	);
+	return looks.find((look) => !isTooSame(from ?? look, look, start, spacingAt(now))) ?? looks[0];
+}
+
+// Shows this look for a while, and then turns it into a different one.
+function changeFrom(from: Look, now: number) {
+	const start = now + hold;
+	return { from, to: nextLook(from, now, start), start };
+}
+
+// Logs the shape whenever it starts or stops changing, to see which one is which.
+let logged = "";
+function logShape({ from, to, start }: Moons, now: number) {
+	const text = now < start ? from.shape : now >= start + change ? to.shape : `${from.shape} → ${to.shape}`;
+	if (text === logged) return;
+	logged = text;
+	console.log(`moons: ${text}`);
 }
 
 // Always the same number from 0 to 1 for the same input. Every screen gets the same without sending it.
@@ -207,12 +263,9 @@ export const moons: Pattern<Moons> = {
 
 	next(current, now) {
 		if (!current) {
-			const from = nextLook(null, now);
 			return {
 				pattern: "moons",
-				from,
-				to: nextLook(from, now),
-				start: now + hold,
+				...changeFrom(nextLook(null, now, now), now),
 				turning: either(),
 				tilt: firstDrift(now, tilting),
 				skew: firstDrift(now, skewing),
@@ -222,10 +275,19 @@ export const moons: Pattern<Moons> = {
 		const skew = continueDrift(current.skew, now, skewing);
 		if (tilt !== current.tilt || skew !== current.skew) return { ...current, tilt, skew };
 		if (now < current.start + change) return null;
-		return { ...current, from: current.to, to: nextLook(current.to, now), start: now + hold };
+		return { ...current, ...changeFrom(current.to, now) };
+	},
+
+	// Through all shapes in order, in both directions. By itself, the next one is random.
+	step(current, now, direction) {
+		const { shape } = now < current.start + change / 2 ? current.from : current.to;
+		const shapes = randomLooks(now).map((look) => look.shape);
+		const next = shapes[(shapes.indexOf(shape) + direction + shapes.length) % shapes.length];
+		return { ...current, ...changeFrom(nextLook(null, now, now, next), now) };
 	},
 
 	draw(scene, now, view) {
+		logShape(scene, now);
 		const colors = palette(hue);
 		background.fillColor = new paper.Color(colors.darkest);
 		const context = surface.begin(view);

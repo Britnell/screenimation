@@ -23,7 +23,7 @@ All phones together act as windows onto one big picture, and each phone draws on
 - **Sync:** every phone runs the same animation code. The server picks the fastest screen as the master, which makes the random choices (e.g. where a ripple starts, and when). The server passes those on to all screens, never images or frames.
 - **Timing:** each phone works out what to draw from those choices and the server's clock, not from its previous frame, so slow phones stay in sync.
 - **Changing pattern:** a copy of the last frame fades out on top of the new pattern, so only one is ever drawn.
-- **Stepping:** the left and right arrow keys go through the looks within a pattern, if it has a `step` function (so far only blocks). The master chooses the next look, and all screens fade to it.
+- **Stepping:** the left and right arrow keys go through the looks within a pattern, if it has a `step` function (so far blocks and moons). The master chooses the next look, and all screens fade to it.
 - **Settings:** any screen can change them, for all screens. The server saves them in `server/state.json` (not in git), with the drawing, the groups and the positions of the screens.
 
 Where things are, in `web/src/scripts/` unless noted:
