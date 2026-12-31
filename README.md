@@ -6,3 +6,4 @@ ideas
 - 60s wavey
 - raycasting
 - 3D ???
+- birds / perlin noise fields
