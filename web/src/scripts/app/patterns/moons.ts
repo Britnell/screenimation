@@ -53,8 +53,8 @@ const outline = {
 	range: 0.08, // how long before and after new moon it's there, in cycles. With more, it's also around thicker crescents
 };
 const spacingRange = { min: 72, max: 110 }; // CSS pixels, at the largest size. Smaller sizes only zoom out
-const hold = 12_000; // how long a shape stays (ms). Also gives every screen time to receive the next one
-const change = 9000; // how long it takes to turn into the next (ms). With less, some moons would run backwards
+const hold = 14_000; // how long a shape stays (ms). Also gives every screen time to receive the next one
+const change = 14_000; // how long it takes to turn into the next (ms). Moons run at 0.4 to 1.6 times their speed. With 9 seconds, some would almost stop
 const breath = 4 * 60_000; // for the spacing to go from the smallest to the largest and back (ms)
 // Cycles per moon. With less, a whole phone is light or dark at once. With more, neighbours differ so much that it
 // looks like noise.
