@@ -42,12 +42,12 @@ const rest = 0.75; // how strongly columns hold on to whole heights, from 0 to b
 const cubes = {
 	step: 5000, // from one third of the columns starting to move to the next (ms)
 	overlap: 0.33, // how much longer than a step each column moves, in steps. So the next ones start before it's done, and nothing ever stops
-	// The same as step, but through the plain grid, in steps. Below 1, as moves start and end gently, so the grid would seem
-	// to pause. Lower makes it shorter, and less flat.
-	grid: 0.6,
-	// How much later each next column (x, to the right) and row (y, down) on the screen is (ms). Random between these for
-	// each, and to either side. So one part of the picture is always a bit ahead, and every change sweeps across it.
-	late: { min: 90, max: 200 },
+	// Extra time through the plain grid, in steps. Going through it takes two moves, and all other changes only one. At 0
+	// both happen at once, so it takes as long as the others. Higher makes the grid flatter, but it seems to stay for longer.
+	grid: 0,
+	// Every change spreads in rings around a point away from the middle, or closes in on it. So on a screen it's a curved wave.
+	late: 220, // how much later it is for every cube further away from that point (ms)
+	away: { min: 5, max: 9 }, // how far the point is from the middle, in cubes. In a random direction
 };
 const pyramids = {
 	steps: 4, // of each pyramid, when all are equally large
@@ -96,9 +96,11 @@ const valley = {
 const skyline = {
 	height: 8, // of the highest building, in cubes, with some room to spare
 	floors: [1, 3, 2, 5, 1.5, 2.5], // cubes, for the buildings of a plot. Mostly low, so some stick out
-	extra: 2, // the most cubes that a building grows on top of that
-	period: 10_000, // how often a building may grow or sink (ms)
-	move: 4000, // how long that takes (ms)
+	extra: 2, // the most cubes that a building gets on top of that
+	// From a building rising to the next one rising in its place (ms). Different for each plot. Shorter means that more
+	// buildings move at once: now it's nearly half of them. At least 3 times as long as the highest one takes to sink.
+	cycle: { min: 25_500, max: 29_000 },
+	move: { least: 4200, perFloor: 600 }, // how long a building takes to rise or sink, and how much longer for every cube of its height (ms)
 };
 const overlap = 0.7; // CSS pixels
 const sparkle = { chance: 0.06, period: 14_000, size: 0.8 }; // accents: per column in every period (ms), part of the top
@@ -147,9 +149,10 @@ const plots = [
 	["abbb", "aacd", "eecd", "e.ff"],
 	["abbc", "adbc", "addc", "eeee"],
 	["abcc", "abbc", "dde.", "dfee"],
-];
+].map((rows) => ({ rows, count: new Set(rows.join("").replace(/\./g, "")).size }));
 
-// How many cubes high the building on this column is. Each one grows and sinks at its own moments.
+// How many cubes high the building on this column is. The buildings of a plot take turns: whenever one starts to sink to
+// the ground, another one starts to rise. The place stays empty for a moment, and then gets a building of another height.
 function floorsAt(x: number, y: number, now: number, seed: number) {
 	const plotY = Math.floor(y / 4);
 	const shiftedX = x + plotY * 2; // rows of plots are shifted, so they don't look like a grid
@@ -158,17 +161,21 @@ function floorsAt(x: number, y: number, now: number, seed: number) {
 	// Mirrored and turned at random, for more variety.
 	const cellX = chance(1) < 0.5 ? shiftedX - plotX * 4 : 3 - shiftedX + plotX * 4;
 	const cellY = chance(2) < 0.5 ? y - plotY * 4 : 3 - y + plotY * 4;
-	const plot = plots[Math.floor(chance(3) * plots.length)];
-	const name = chance(4) < 0.5 ? plot[cellY][cellX] : plot[cellX][cellY];
+	const { rows, count } = plots[Math.floor(chance(3) * plots.length)];
+	const name = chance(4) < 0.5 ? rows[cellY][cellX] : rows[cellX][cellY];
 	if (name === ".") return 0;
-	const { floors, period, move } = skyline;
+	const { floors, extra, cycle, move } = skyline;
 	const building = name.charCodeAt(0) - 97;
-	const turns = now / period + chance(10 + building);
+	const duration = mix(cycle.min, cycle.max, chance(6));
+	const turns = now / duration + chance(7) - building / count;
 	const turn = Math.floor(turns);
-	const extra = (turn: number) => Math.floor(hash(plotX * 8 + building, plotY, seed + turn) * (skyline.extra + 1));
-	// Neighbours in a plot always start from different heights.
-	const own = floors[(building + Math.floor(chance(5) * floors.length)) % floors.length];
-	return own + mix(extra(turn - 1), extra(turn), ease(((turns - turn) * period) / move));
+	const age = (turns - turn) * duration; // since it started to rise (ms)
+	const sinksAt = (duration * (count - 2)) / count; // exactly when another one starts to rise
+	// Neighbours in a plot mostly have different heights, and so does the next building in the same place.
+	const own = floors[(building + turn + Math.floor(chance(5) * floors.length)) % floors.length];
+	const height = own + Math.floor(hash(plotX * 8 + building, plotY, seed + turn) * (extra + 1));
+	const moveTime = move.least + move.perFloor * height;
+	return height * (ease(age / moveTime) - ease((age - sinksAt) / moveTime));
 }
 
 // From 0 to 1 for every column. The middle one is 0, 0. x goes down to the right, and y down to the left.
@@ -235,14 +242,17 @@ const shapes = {
 	skyline: (x: number, y: number, time: number, { seed, height }: Look) =>
 		floorsAt(x, y, Math.abs(time) * period, seed) / height,
 	// Every third column rises by one cube, then the next third, then the rest, and then they sink in the same order.
-	// With the illusion, every step turns some of the cubes inside out. In between, all columns are almost equally
-	// high for a moment, which is a plain grid.
+	// With the illusion, every step turns some of the cubes inside out. In between, all columns are roughly
+	// equally high for a moment, which is nearly a plain grid.
 	cubes: (x: number, y: number, time: number, { seed }: Look) => {
-		const { step, overlap, grid, late } = cubes;
+		const { step, overlap, grid, late, away } = cubes;
 		const half = 2 + grid; // steps from one plain grid to the next
-		const chance = (i: number) => hash(i, 0, seed);
-		const lateBy = (i: number) => mix(late.min, late.max, chance(i)) * (chance(i + 1) < 0.5 ? -1 : 1);
-		const steps = (time * period - (x - y) * lateBy(1) - (x + y) * lateBy(3)) / step;
+		const angle = hash(1, 0, seed) * 2 * Math.PI;
+		const distance = mix(away.min, away.max, hash(2, 0, seed));
+		// Where this column is on the screen, in cubes. Rows are further apart than columns.
+		const across = ((x - y) * Math.sqrt(3)) / 2 - Math.cos(angle) * distance;
+		const down = (x + y) * 1.5 - Math.sin(angle) * distance;
+		const steps = (time * period - Math.hypot(across, down) * late) / step;
 		const turn = (((x - y) % 3) + 3) % 3;
 		return ease(((zigzag((steps - turn) / (2 * half)) - 0.5) * half) / (1 + overlap) + 0.5);
 	},
@@ -344,7 +354,7 @@ const restAtWhole = (value: number) => value - (rest * Math.sin(value * 2 * Math
 
 function heightAt(look: Look, x: number, y: number, now: number) {
 	const height = shapes[look.shape](x, y, (now / period) * look.direction, look) * look.height;
-	const isSmooth = ["pyramids", "ridges", "stairs", "valley", "cubes"].includes(look.shape); // columns that rest would spoil these
+	const isSmooth = ["pyramids", "ridges", "stairs", "valley", "cubes", "skyline"].includes(look.shape); // columns that rest would spoil these
 	return (isSmooth ? height : restAtWhole(height)) - look.height / 2; // around 0, to stay in the middle
 }
 
