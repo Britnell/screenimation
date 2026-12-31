@@ -5,7 +5,10 @@
 // while, whichever is shorter, so it's never more than half a cycle away.
 // All moons turn around the same axis, which very slowly turns. As in arms, it slowly tilts across and down: moons
 // towards the edges are slightly ahead or behind the middle one. The grid itself slowly skews in the same way.
+// Only the lit part is drawn: the dark part is the same colour as the background, so moons disappear into it.
+// Around new moon a thin outline grows in and out, so the light moves from one edge to the other instead of jumping.
 // A few moons light up in the accent colour. They change colour when they're new, so nobody can see it happen.
+// The outline never has the accent colour, or it would give the change away.
 // Every group of screens shows one grid around its middle, and each screen draws the part it covers.
 import paper from "paper";
 import { palette, random } from "../../color";
@@ -35,6 +38,11 @@ type Moons = {
 
 const cycle = 11_000; // from new moon to new moon (ms)
 const size = 0.46; // radius, as a fraction of the spacing. Half would touch
+const outline = {
+	width: 0.02, // at new moon, as a fraction of the radius
+	opacity: 0.5, // so it's fainter than the lit part
+	range: 0.08, // how long before and after new moon it's there, in cycles. With more, it's also around thicker crescents
+};
 const spacingRange = { min: 72, max: 110 }; // CSS pixels, at the largest size. Smaller sizes only zoom out
 const hold = 12_000; // how long a shape stays (ms). Also gives every screen time to receive the next one
 const change = 9000; // how long it takes to turn into the next (ms). With less, some moons would run backwards
@@ -181,6 +189,17 @@ function addLitPart(
 	context.ellipse(x, y, Math.abs(inner) * radius, radius, facing, Math.PI / 2, -Math.PI / 2, inner > 0);
 }
 
+// Adds the outline of a moon to the path, if it's close enough to new. It's thickest at new.
+function addOutline(context: CanvasRenderingContext2D, x: number, y: number, radius: number, phase: number) {
+	const width = outline.width * radius * ease(1 - Math.min(phase, 1 - phase) / outline.range);
+	if (width <= 0) return;
+	// A ring: the inner circle goes the other way round, which leaves it empty.
+	context.moveTo(x + radius, y);
+	context.arc(x, y, radius, 0, 2 * Math.PI);
+	context.moveTo(x + radius - width, y);
+	context.arc(x, y, radius - width, 0, 2 * Math.PI, true);
+}
+
 export const moons: Pattern<Moons> = {
 	name: "moons",
 	items: surface.items,
@@ -208,7 +227,7 @@ export const moons: Pattern<Moons> = {
 
 	draw(scene, now, view) {
 		const colors = palette(hue);
-		background.fillColor = new paper.Color(colors.base);
+		background.fillColor = new paper.Color(colors.darkest);
 		const context = surface.begin(view);
 		const spacing = spacingAt(now);
 		const radius = size * spacing;
@@ -219,7 +238,6 @@ export const moons: Pattern<Moons> = {
 		const axis = (scene.turning * (now % axisTurn) * 360) / axisTurn;
 		const tilt = driftAt(scene.tilt, now);
 
-		const discs = new Path2D();
 		const lit: number[][] = [];
 		const litAccent: number[][] = [];
 		for (const { column, row, x, y } of moonsIn(view, spacing, driftAt(scene.skew, now), size)) {
@@ -227,13 +245,16 @@ export const moons: Pattern<Moons> = {
 			const middleX = view.x + view.width / 2 + x * spacing;
 			const middleY = view.y + view.height / 2 + y * spacing;
 			const angle = axis + (tilt.x * middleX) / halfWidth + (tilt.y * middleY) / halfHeight;
-			discs.moveTo(middleX + radius, middleY);
-			discs.arc(middleX, middleY, radius, 0, 2 * Math.PI);
 			const isAccent = hash(column, row, count) < accentChance;
 			(isAccent ? litAccent : lit).push([middleX, middleY, phase, (angle * Math.PI) / 180]);
 		}
-		context.fillStyle = colors.darker;
-		context.fill(discs);
+		// Below the lit parts, so an accent crescent stays whole.
+		context.beginPath();
+		for (const [x, y, phase] of [...lit, ...litAccent]) addOutline(context, x, y, radius, phase);
+		context.fillStyle = colors.lightest;
+		context.globalAlpha = outline.opacity;
+		context.fill();
+		context.globalAlpha = 1;
 		for (const [moons, color] of [
 			[lit, colors.lightest],
 			[litAccent, colors.accent],
