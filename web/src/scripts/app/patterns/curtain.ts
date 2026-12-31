@@ -35,7 +35,7 @@ const nextCurtain = (from: Color, now: number): Curtain => ({
 	// Slightly in the future, so every screen has it before it starts.
 	start: now + 500,
 	// Longer when screens are below each other, so it falls at the same speed.
-	fall: (random(3500, 4500) * layout.bounds.height) / window.innerHeight,
+	fall: (random(3500, 4500) * layout.bounds.height) / paper.view.size.height,
 	hold: random(1000, 2000),
 });
 
