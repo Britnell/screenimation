@@ -3,8 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "dev": "pnpm -r --parallel dev",
+    "bun": "bun run --bun --filter server --filter web dev",
     "format": "prettier --write \"{server,web}/**/*.{ts,mjs,astro}\""
   },
   "devEngines": {
