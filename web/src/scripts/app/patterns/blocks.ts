@@ -79,7 +79,11 @@ const valley = {
 	// flat plateaus of 3 by 3 columns and steps of 3 by 1. Where the others cross, they look like a waffle.
 	drops: [0, 0, 0.15, 0.43, 0.62, 0.62, 0.43, 0.15],
 	slope: 0.3, // of the ground, which has to be the average of these
-	step: 2800, // for all plateaus to move over by one column (ms)
+	move: 2400, // for all plateaus to move over by one column (ms)
+	pause: 0, // before each move, while all plateaus are whole (ms)
+	// Plateaus are like the fields of a checkerboard: the white ones are this much higher, and the black ones this much
+	// lower. So one has a thick edge below it, and the next one above it. In cubes.
+	raised: 0.65,
 };
 const skyline = {
 	height: 8, // of the highest building, in cubes, with some room to spare
@@ -225,8 +229,10 @@ const shapes = {
 	},
 	// A regular grid of flat plateaus, with stairs in between. The columns stay where they are, but rise and sink so that
 	// all plateaus steadily move along one side of the grid, from each place to the next.
-	valley: (x: number, y: number, time: number, { height }: Look) =>
-		(valleyAt(x, (time * period) / valley.step) + valleyAt(y, 0)) / height,
+	valley: (x: number, y: number, time: number, { height }: Look) => {
+		const moved = valleyMoved(time * period);
+		return (valleyAt(x, moved) + valleyAt(y, 0) + plateauAt(x, y, moved) + valley.raised) / height;
+	},
 	// Buildings packed closely together, with hardly any ground in between. All columns of a building move as one.
 	skyline: (x: number, y: number, time: number, { seed, height }: Look) =>
 		floorsAt(x, y, Math.abs(time) * period, seed) / height,
@@ -239,46 +245,44 @@ const shapes = {
 	},
 };
 
-// How high the columns of the valley are above the sloping ground, in one direction and around 0, when all plateaus are
-// this far on their way to the next column, from 0 to 1. A plateau first gets its new column and only then loses its
-// last one, so there are always three that are exactly level.
-function valleyHeights(progress: number) {
-	const { drops, slope } = valley;
-	const count = drops.length;
-	const next = drops.map((_, i) => drops[(i + count - 1) % count]);
-	const isEdge = (i: number) => !drops[i] || !next[i];
-	const moved = drops.map((drop, i) => {
-		if (!isEdge(i)) return mix(drop, next[i], progress);
-		return mix(drop, next[i], clamp(next[i] ? progress * 2 - 1 : progress * 2));
-	});
-	// The other steps make up for it, so that it all still ends at the height of the ground.
-	const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-	const edges = sum(moved.filter((_, i) => isEdge(i)));
-	const scale = (count * slope - edges) / (sum(moved) - edges);
-	let height = 0;
-	const heights = moved.map((drop, i) => {
-		const own = height;
-		height += slope - (isEdge(i) ? drop : drop * scale);
-		return own;
-	});
-	const average = sum(heights) / count;
-	return heights.map((value) => value - average);
+// How many columns all plateaus have moved over by at this time (ms). They wait at every whole number.
+function valleyMoved(time: number) {
+	const { move, pause } = valley;
+	const turns = time / (pause + move);
+	const turn = Math.floor(turns);
+	return turn + ease(((turns - turn) * (pause + move) - pause) / move);
 }
 
-const restingValley = valleyHeights(0);
+// How high the columns of the valley are above the sloping ground, in one direction, while nothing moves.
+const restingValley = valley.drops.map((_, i) => {
+	const dropped = valley.drops.slice(0, i).reduce((sum, drop) => sum + drop, 0);
+	return i * valley.slope - dropped;
+});
 const lowestValley = Math.min(...restingValley);
-const heightOfValley = 2 * (Math.max(...restingValley) - lowestValley);
+const heightOfValley = 2 * (Math.max(...restingValley) - lowestValley + valley.raised);
 
-// The height of one column, from 0, after all plateaus have moved over by this many. Every column in a frame needs the
-// same heights, so they're only worked out once.
-let movingValley = { progress: 0, heights: restingValley };
+// The height of one column, from 0, after all plateaus have moved over by this many. All columns move at the same time:
+// while one rises to join a plateau, the one on the other side sinks.
 function valleyAt(column: number, moved: number) {
 	const whole = Math.floor(moved);
-	const progress = moved - whole;
-	if (progress && progress !== movingValley.progress) movingValley = { progress, heights: valleyHeights(progress) };
-	const heights = progress ? movingValley.heights : restingValley;
-	const count = heights.length;
-	return heights[(((column - whole) % count) + count) % count] - lowestValley;
+	const count = restingValley.length;
+	const at = (i: number) => restingValley[((i % count) + count) % count];
+	return mix(at(column - whole), at(column - whole - 1), moved - whole) - lowestValley;
+}
+
+// How much higher or lower this column is if it's part of a plateau, after all have moved over by this many.
+function plateauAt(x: number, y: number, moved: number) {
+	const whole = Math.floor(moved);
+	return mix(restingPlateauAt(x - whole, y), restingPlateauAt(x - whole - 1, y), moved - whole);
+}
+
+// The same while nothing moves. Plateaus are the first three columns of every repeat, in both directions.
+function restingPlateauAt(x: number, y: number) {
+	const count = valley.drops.length;
+	const column = Math.floor(x / count);
+	const row = Math.floor(y / count);
+	if (x - column * count > 2 || y - row * count > 2) return 0;
+	return (column + row) % 2 ? -valley.raised : valley.raised;
 }
 
 const highestStairWave = (stairs.steepness.max * stairs.length.max) / (2 * Math.PI);
