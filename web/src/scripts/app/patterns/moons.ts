@@ -1,10 +1,11 @@
 // A grid of moons that fills the screen, all waxing and waning forever at about the same speed. Only how far along
 // each one is differs. Neighbours are always close to each other, so together they show one large, clear shape: diagonal
-// waves, arrows, rings, diamonds or a spiral, which travels as the moons change.
+// waves, arrows, rings, diamonds, a spiral or lava, which travels as the moons change.
 // Every shape stays for a bit and then turns into another one. Every moon gets there by running faster or slower for a
 // while, whichever is shorter, so it's never more than half a cycle away.
 // All moons turn around the same axis, which very slowly turns. As in arms, it slowly tilts across and down: moons
-// towards the edges are slightly ahead or behind the middle one. The grid itself slowly skews in the same way.
+// towards the edges are slightly ahead or behind the middle one. The grid itself slowly skews in the same way,
+// but it's straight while it shows diamonds.
 // Only the lit part is drawn: the dark part is the same colour as the background, so moons disappear into it.
 // Around new moon a thin outline grows in and out, so the light moves from one edge to the other instead of jumping.
 // A few moons light up in the accent colour. They change colour when they're new, so nobody can see it happen.
@@ -19,16 +20,19 @@ import { createSurface } from "../surface";
 type Wave = { height: number; length: number; shift: number }; // in cycles, in moons, and in radians
 
 // The shape: how far ahead each moon is of the one before it, in full cycles, so 0.1 repeats every 10 moons.
+type Place = { x: number; y: number }; // in moons, from the middle
 type Look = {
 	shape: string; // its name, so the next one is different
 	across: number;
 	down: number;
 	sides: number; // from the vertical centre line to either side. Together with down it makes arrows
 	round: number; // from the middle outwards, in circles
+	oval: { ratio: number; angle: number } | null; // makes the circles this much longer than wide, in this direction (radians)
 	diamond: number; // the same, but in diamonds
 	spiral: number; // 1 or -1 for a spiral that way round, or 0
+	lava: { peaks: Place[]; troughs: Place[] } | null; // peaks are full when it starts to appear, and troughs are new
 	wave: Wave | null; // bends the lines of across and down
-	turn: number; // how far those lines turn around the middle while it's showing, in radians. Negative is the other way
+	turn: number; // how far the lines or the diamonds turn around the middle while showing, in radians. Negative is the other way
 	start: number; // when it starts to appear, in server time (ms)
 };
 type Moons = {
@@ -62,6 +66,21 @@ const bend = {
 };
 const diagonalTurn = (10 * Math.PI) / 180; // while it's showing, in radians
 const showing = change + hold + change; // from when a shape starts to appear until it's gone (ms)
+const diamondTurn = ((Math.PI / 2) * showing) / 36_000; // the same for diamonds: a quarter turn every 36 seconds
+const ovalRatio = { min: 1.15, max: 1.4 }; // of the rings, length to width. With more, they're visibly thinner on the long sides
+const lava = {
+	fewest: 4, // peaks, and as many troughs
+	area: 65, // moons for each peak or trough, so larger screens get more. With fewer, they're closer together
+	margin: 3, // how far outside the screens they can be, in moons
+	// How far peaks are from the top and troughs from the bottom, as a fraction of the height.
+	near: { min: 0, max: 0.4 }, // most of them
+	far: { min: 0.45, max: 0.6 }, // at least one peak and one trough, so the line between them is never straight
+	perFar: 4, // one in this many is far
+	back: 8, // how far behind a near one it's the opposite again, in moons
+	tries: 12, // for each one, to find a place far from the others. With more, they're spaced more evenly
+	gradient: 0.11, // cycles per moon, straight from a peak to a trough. With less, a whole phone is light or dark at once
+	softness: 2, // how smoothly neighbouring peaks or troughs flow together, in moons
+};
 const maxSameness = 0.55; // how much all moons of a screen can be alike, from 0 (every phase as common) to 1 (all the same)
 const accentChance = 0.03; // for each moon, every cycle
 
@@ -87,49 +106,120 @@ const mix = (from: number, to: number, progress: number) => from + (to - from) *
 const either = () => (Math.random() < 0.5 ? -1 : 1);
 const pick = <T>(options: T[]) => options[Math.floor(Math.random() * options.length)];
 
-// One of every shape, in the order that the arrow keys go through. Only one shape at a time, as several on top of each
-// other look like noise.
+// Peaks towards the top and troughs towards the bottom, far enough apart, and also a bit outside of the largest group.
+function randomLava(spacing: number) {
+	const halfWidth = Math.max(...groups.map(({ bounds }) => bounds.width)) / 2 / spacing;
+	const halfHeight = Math.max(...groups.map(({ bounds }) => bounds.height)) / 2 / spacing + lava.margin;
+	const area = 4 * (halfWidth + lava.margin) * halfHeight;
+	const count = Math.max(lava.fewest, Math.round(area / lava.area / 2));
+	const farCount = Math.floor(count / lava.perFar);
+	const peaks: Place[] = [];
+	const troughs: Place[] = [];
+	const roomAt = ({ x, y }: Place, places: Place[]) =>
+		Math.min(...places.map((other) => Math.hypot(x - other.x, y - other.y)));
+	// The far ones go first, while there's still room to keep them apart. They're never outside.
+	for (let i = 0; i < 2 * count; i++) {
+		const isFar = i < 2 * farCount;
+		const reach = isFar ? lava.far : lava.near;
+		const widest = isFar ? halfWidth * 0.8 : halfWidth + lava.margin;
+		const [places, side] = i % 2 ? [troughs, 1] : [peaks, -1];
+		const options = Array.from({ length: lava.tries }, () => ({
+			x: random(-widest, widest),
+			y: side * halfHeight * (1 - 2 * random(reach.min, reach.max)),
+		}));
+		const all = [...peaks, ...troughs];
+		places.push(options.reduce((best, option) => (roomAt(option, all) > roomAt(best, all) ? option : best)));
+	}
+	// Behind the near ones, towards the edge, it fades back to the opposite. Not where that would cut into another one.
+	const behind = (places: Place[], side: number) =>
+		places
+			.slice(farCount)
+			.map(({ x, y }) => ({ x, y: y + side * lava.back }))
+			.filter((place) => roomAt(place, places) > lava.back * 0.8);
+	return { peaks: [...peaks, ...behind(troughs, 1)], troughs: [...troughs, ...behind(peaks, -1)] };
+}
+
+// One of every shape, in the order that they're shown, round and round. Similar ones are never next to each other: rings
+// are far from diamonds and the spiral, and arrows from diamonds and diagonal. Only one shape at a time, as several on
+// top of each other look like noise.
 function randomLooks(start: number): Look[] {
-	const none = { across: 0, down: 0, sides: 0, round: 0, diamond: 0, spiral: 0, wave: null, turn: 0, start };
+	const none = {
+		across: 0,
+		down: 0,
+		sides: 0,
+		round: 0,
+		oval: null,
+		diamond: 0,
+		spiral: 0,
+		lava: null,
+		wave: null,
+		turn: 0,
+		start,
+	};
 	const amount = random(gradient.min, gradient.max) * either();
 	const slope = random(Math.PI / 6, Math.PI / 3); // of diagonal bands and arrows
 	const [level, steep] = [Math.cos(slope) * amount * either(), Math.sin(slope) * amount];
 	const length = random(bend.length.min, bend.length.max);
 	const height = (random(bend.steepness.min, bend.steepness.max) * length * Math.abs(amount)) / (2 * Math.PI);
 	const wave = { height, length, shift: random(0, 2 * Math.PI) };
+	const oval = { ratio: random(ovalRatio.min, ovalRatio.max), angle: random(0, Math.PI) };
 	return [
 		{ ...none, shape: "diagonal", across: level, down: steep, wave, turn: diagonalTurn * either() },
+		{ ...none, shape: "rings", round: amount, oval },
 		{ ...none, shape: "arrows", sides: level, down: steep },
-		{ ...none, shape: "rings", round: amount },
-		{ ...none, shape: "diamonds", diamond: amount },
+		{ ...none, shape: "lava", lava: randomLava(spacingAt(start)) },
+		{ ...none, shape: "diamonds", diamond: amount, turn: diamondTurn * either() },
 		{ ...none, shape: "spiral", round: amount, spiral: either() },
 	];
 }
 
-// The part of the shape that is made of parallel lines, after turning them around the middle by this angle.
-function linesAt({ across, down, wave }: Look, angle: number, column: number, row: number) {
+// The part of the shape that can turn, which is the lines and the diamonds, after turning around the middle by this angle.
+function turnableAt({ across, down, diamond, wave }: Look, angle: number, column: number, row: number) {
 	const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
 	const x = column * cos + row * sin;
 	const y = row * cos - column * sin;
-	const ahead = across * x + down * y;
+	const ahead = across * x + down * y + diamond * (Math.abs(x) + Math.abs(y));
 	if (!wave) return ahead;
 	const along = (across * y - down * x) / Math.hypot(across, down); // how far along the line, in moons
 	return ahead + wave.height * Math.sin((along / wave.length) * 2 * Math.PI + wave.shift);
 }
 
+// How far it is from the middle, in moons. In an oval, less along its length and more across it.
+function distanceFromMiddle({ oval }: Look, column: number, row: number) {
+	if (!oval) return Math.hypot(column, row);
+	const [cos, sin] = [Math.cos(oval.angle), Math.sin(oval.angle)];
+	const stretch = Math.sqrt(oval.ratio);
+	return Math.hypot((column * cos + row * sin) / stretch, (row * cos - column * sin) * stretch);
+}
+
+// About how far the nearest of these places is, in moons. Smooth everywhere, also halfway between two of them.
+function distanceTo(places: Place[], column: number, row: number) {
+	let sum = 0;
+	for (const { x, y } of places) sum += Math.exp(-Math.hypot(column - x, row - y, 2) / lava.softness);
+	return -lava.softness * Math.log(sum);
+}
+
+// A steady slope from every peak to the troughs around it, so there are no flat areas or hard edges.
+function lavaAt({ lava: places, start }: Look, column: number, row: number) {
+	if (!places) return 0;
+	const slope = distanceTo(places.troughs, column, row) - distanceTo(places.peaks, column, row);
+	// On the way from a peak to a trough, one distance grows while the other shrinks, so it counts twice.
+	return 0.25 + (lava.gradient * slope) / 2 - start / cycle;
+}
+
 // How far ahead a moon is, in cycles, from 0 up to 1. This is the whole shape, before it turns. It only depends on the
 // place in the grid, so it stays the same while the grid skews.
 function aheadAt(look: Look, column: number, row: number) {
-	const { sides, round, diamond, spiral } = look;
+	const { sides, round, spiral } = look;
 	// All the way round a spiral is exactly one cycle, so there's no cut. Its middle isn't exactly on a moon, as that
 	// would have no angle.
 	const turned = Math.atan2(row - 0.01, column - 0.01) / (2 * Math.PI);
 	const ahead =
-		linesAt(look, 0, column, row) +
+		turnableAt(look, 0, column, row) +
 		sides * Math.abs(column) +
-		round * Math.hypot(column, row) +
-		diamond * (Math.abs(column) + Math.abs(row)) +
-		spiral * turned;
+		round * distanceFromMiddle(look, column, row) +
+		spiral * turned +
+		lavaAt(look, column, row);
 	return ahead - Math.floor(ahead);
 }
 
@@ -138,7 +228,7 @@ function aheadAt(look: Look, column: number, row: number) {
 function turnedAhead(look: Look, time: number, column: number, row: number) {
 	if (!look.turn) return 0;
 	const angle = (look.turn * (time - look.start)) / showing;
-	return linesAt(look, angle, column, row) - linesAt(look, 0, column, row);
+	return turnableAt(look, angle, column, row) - turnableAt(look, 0, column, row);
 }
 
 // The same while one look turns into another, from start on. Extra is how many cycles further it ends than the next look
@@ -170,6 +260,15 @@ const spacingAt = (now: number) =>
 	(mix(spacingRange.min, spacingRange.max, (1 - Math.cos(((now % breath) / breath) * 2 * Math.PI)) / 2) * moonSize) /
 	spacingRange.max;
 
+// How skewed the grid is. It straightens while diamonds appear and skews again while they disappear, as it would stretch
+// them into rectangles.
+function skewAt({ from, to, start, skew }: Moons, now: number): Skew {
+	const amountOf = ({ shape }: Look) => (shape === "diamonds" ? 0 : 1);
+	const amount = mix(amountOf(from), amountOf(to), ease((now - start) / change));
+	const { x, y } = driftAt(skew, now);
+	return { x: x * amount, y: y * amount };
+}
+
 // The moons that a screen can see, also those up to extra outside of it. Their x and y are from the middle of the
 // screen. Everything is in spacings, except the view.
 const moonsIn = (view: Box, spacing: number, skew: Skew, extra = 0) =>
@@ -195,19 +294,25 @@ function isTooSame(from: Look, to: Look, start: number, spacing: number) {
 	});
 }
 
-// A different shape that the current one can turn into well, or just a different one if there's none. Or this shape.
+// The shape after or before this one, in their order.
+function shapeNextTo(shape: string, direction: 1 | -1, now: number) {
+	const shapes = randomLooks(now).map((look) => look.shape);
+	return shapes[(shapes.indexOf(shape) + direction + shapes.length) % shapes.length];
+}
+
+// A look with this shape, or any shape, that the current one can turn into well, or just one if there's none.
 // It starts to appear at start.
 function nextLook(from: Look | null, now: number, start: number, shape?: string): Look {
 	const looks = Array.from({ length: 40 }, () =>
-		pick(randomLooks(start).filter((look) => (shape ? look.shape === shape : look.shape !== from?.shape))),
+		pick(randomLooks(start).filter((look) => !shape || look.shape === shape)),
 	);
 	return looks.find((look) => !isTooSame(from ?? look, look, start, spacingAt(now))) ?? looks[0];
 }
 
-// Shows this look for a while, and then turns it into a different one.
+// Shows this look for a while, and then turns it into the next shape.
 function changeFrom(from: Look, now: number) {
 	const start = now + hold;
-	return { from, to: nextLook(from, now, start), start };
+	return { from, to: nextLook(from, now, start, shapeNextTo(from.shape, 1, now)), start };
 }
 
 // Logs the shape whenever it starts or stops changing, to see which one is which.
@@ -278,12 +383,10 @@ export const moons: Pattern<Moons> = {
 		return { ...current, ...changeFrom(current.to, now) };
 	},
 
-	// Through all shapes in order, in both directions. By itself, the next one is random.
+	// Through all shapes in order, in both directions.
 	step(current, now, direction) {
 		const { shape } = now < current.start + change / 2 ? current.from : current.to;
-		const shapes = randomLooks(now).map((look) => look.shape);
-		const next = shapes[(shapes.indexOf(shape) + direction + shapes.length) % shapes.length];
-		return { ...current, ...changeFrom(nextLook(null, now, now, next), now) };
+		return { ...current, ...changeFrom(nextLook(null, now, now, shapeNextTo(shape, direction, now)), now) };
 	},
 
 	draw(scene, now, view) {
@@ -302,7 +405,7 @@ export const moons: Pattern<Moons> = {
 
 		const lit: number[][] = [];
 		const litAccent: number[][] = [];
-		for (const { column, row, x, y } of moonsIn(view, spacing, driftAt(scene.skew, now), size)) {
+		for (const { column, row, x, y } of moonsIn(view, spacing, skewAt(scene, now), size)) {
 			const { count, phase } = cycleAt(scene, now, column, row);
 			const middleX = view.x + view.width / 2 + x * spacing;
 			const middleY = view.y + view.height / 2 + y * spacing;
