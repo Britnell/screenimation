@@ -10,6 +10,7 @@ const toolButtons = [...editor.querySelectorAll<HTMLButtonElement>("[data-tool]"
 const pasteButton = editor.querySelector<HTMLButtonElement>('[data-tool="paste"]')!;
 const sizeSelect = editor.querySelector<HTMLSelectElement>("#editor-size")!;
 const removeButton = editor.querySelector<HTMLButtonElement>("#editor-remove")!;
+const imageButton = editor.querySelector<HTMLButtonElement>("#editor-image")!;
 const sizes = [...sizeSelect.options];
 
 type Tool = "pencil" | "area" | "copy" | "cut" | "paste";
@@ -19,6 +20,8 @@ let colors: string[] = [];
 let shade = 0; // that the tools draw with
 let opened = drawing; // what it looked like when the editor opened
 let onDone: (drawing: Drawing) => void = () => {};
+let image: Drawing | undefined; // what the image of a template looks like. The user's own drawings have none
+let onSaveImage: (drawing: Drawing) => Promise<void> = async () => {};
 // The button to delete the drawing, or to go back to the original of a template. Not every drawing has one.
 type Removal = { label: string; remove: () => void };
 let removal: Removal | undefined;
@@ -37,13 +40,23 @@ let latest = drawing; // a copy of the drawing after the last change
 const copy = (original: Drawing): Drawing => ({ ...original, shades: [...original.shades] });
 
 // Edits a copy. It's only passed on when the user taps Done.
-export function openEditor(original: Drawing, hue: number, done: (drawing: Drawing) => void, canRemove?: Removal) {
+export function openEditor(
+	original: Drawing,
+	hue: number,
+	done: (drawing: Drawing) => void,
+	saveImage: (drawing: Drawing) => Promise<void>,
+	canRemove?: Removal,
+	savedImage?: Drawing,
+) {
+	image = savedImage;
 	drawing = copy(original);
 	latest = copy(original);
 	opened = original;
 	history = [];
 	colors = shadeColors(hue);
 	onDone = done;
+	onSaveImage = saveImage;
+	imageButton.textContent = "Save as image";
 	removal = canRemove;
 	askToRemove(false);
 	drawAll();
@@ -71,6 +84,7 @@ function close() {
 
 // Call after every finished change, so that it can be undone. Does nothing if no pixel is different.
 function remember() {
+	updateImageButton();
 	if (isSame(drawing, latest)) return;
 	history = [...history, latest].slice(-maxUndos);
 	latest = copy(drawing);
@@ -87,7 +101,13 @@ function undo() {
 	drawAll();
 }
 
+// There's nothing to save if it looks the same as its image.
+function updateImageButton() {
+	imageButton.hidden = image !== undefined && isSame(drawing, image);
+}
+
 function drawAll() {
+	updateImageButton();
 	corner = null;
 	preview = [];
 	canvas.width = drawing.width;
@@ -305,6 +325,18 @@ removeButton.addEventListener("click", () => {
 	if (!asking) return askToRemove(true);
 	close();
 	removal?.remove();
+});
+// Stays open if it fails, so the drawing isn't lost.
+imageButton.addEventListener("click", async () => {
+	imageButton.disabled = true;
+	try {
+		await onSaveImage(copy(drawing));
+		close();
+	} catch (error) {
+		console.warn("can't save the image", error);
+		imageButton.textContent = "Couldn't save, try again";
+	}
+	imageButton.disabled = false;
 });
 editor.querySelector("#editor-cancel")!.addEventListener("click", close);
 editor.querySelector("#editor-done")!.addEventListener("click", () => {

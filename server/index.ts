@@ -1,5 +1,6 @@
 import { Server } from "socket.io";
 import { startApp } from "./app.ts";
+import { saveImage } from "./images.ts";
 import { createStore } from "./store.ts";
 
 const port = Number(process.env.SOCKET_PORT ?? 3000); // different on the Pi, behind the forwarder
@@ -30,5 +31,19 @@ color.on("connection", (socket) => {
 // Kept between restarts, so the phones carry on where they were.
 const store = createStore(new URL("state.json", import.meta.url));
 startApp(io.of("/app"), store.load(), store.save);
+
+// Replies with the name of the new image, or null if it couldn't be saved.
+const templates = new URL("../web/public/wfc/", import.meta.url);
+io.of("/app").on("connection", (socket) => {
+  socket.on("saveImage", (drawing: unknown, reply?: (name: string | null) => void) => {
+    let name: string | null = null;
+    try {
+      name = saveImage(drawing, templates);
+    } catch (error) {
+      console.warn("can't save the image", error);
+    }
+    reply?.(name);
+  });
+});
 
 console.log(`Socket.IO server listening on port ${port}`);

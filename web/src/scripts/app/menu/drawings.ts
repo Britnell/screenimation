@@ -1,5 +1,5 @@
 // The drawings for wavefunction and tile: the templates, the user's own ones, and the buttons to edit them.
-import { drawing, hue, onChange, shareDrawing } from "../canvas";
+import { drawing, hue, onChange, saveImage, shareDrawing } from "../canvas";
 import { loadTemplate, newDrawing, shadeColors, type Drawing } from "../drawing";
 import { openEditor } from "../editor";
 import { deleteDrawing, listDrawings, loadDrawing, saveDrawing } from "../storage";
@@ -90,11 +90,24 @@ function colorThumbnails(force = false) {
 	}
 }
 
-function edit(original: Drawing) {
+async function edit(original: Drawing) {
 	const { id } = original;
+	const image = isTemplate(id) ? await loadTemplate(id).catch(warn) : undefined;
 	const save = async (edited: Drawing) => {
 		await saveDrawing(edited).catch((error) => console.warn("can't save the drawing", error));
 		shareDrawing(edited);
+	};
+	// Becomes a new template, next to the original.
+	const saveAsImage = async (edited: Drawing) => {
+		const id = await saveImage(edited);
+		// The web server can take a moment to notice the new file. If it takes longer, it's in the list after a reload.
+		for (let tries = 0; tries < 10 && !isTemplate(id); tries++) {
+			await loadTemplate(id).then(
+				() => templates.push(id),
+				() => new Promise((resolve) => setTimeout(resolve, 300)),
+			);
+		}
+		shareDrawing({ ...edited, id, name: id });
 	};
 	// A template goes back to its original, and your own drawing makes way for the first template.
 	const remove = async () => {
@@ -104,7 +117,14 @@ function edit(original: Drawing) {
 		else showDrawings(); // another device has chosen a different one in the meantime
 	};
 	const label = isTemplate(id) ? "Use original" : "Delete drawing";
-	openEditor(original, hue, save, savedIds.includes(id) ? { label, remove } : undefined);
+	openEditor(
+		original,
+		hue,
+		save,
+		saveAsImage,
+		savedIds.includes(id) ? { label, remove } : undefined,
+		image ?? undefined,
+	);
 }
 
 newButton.addEventListener("click", () => {

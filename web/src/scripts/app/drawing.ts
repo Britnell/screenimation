@@ -31,7 +31,8 @@ export function resizeDrawing(drawing: Drawing, width: number, height: number): 
 	return { ...drawing, width, height, shades };
 }
 
-// Black becomes dark, grey the hue itself and white bright.
+// Black becomes dark, grey the hue itself and white bright. The two greys in between are the darkest and brightest shade,
+// as server/images.ts saves them.
 export async function loadTemplate(id: string): Promise<Drawing> {
 	const image = new Image();
 	image.src = `/wfc/${id}.png`;
@@ -46,7 +47,10 @@ export async function loadTemplate(id: string): Promise<Drawing> {
 	const { data } = context.getImageData(0, 0, width, height);
 	const shades = Array.from({ length: width * height }, (_, i) => {
 		const lightness = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3 / 255;
-		return Math.round(lightness * 2); // the closest of the three
+		// Browsers can change colours a little, against tracking.
+		if (Math.abs(lightness * 255 - 64) < 4) return 3;
+		if (Math.abs(lightness * 255 - 191) < 4) return 4;
+		return Math.round(lightness * 2); // the closest of the other three
 	});
 	return { id, name: id, width, height, shades };
 }
