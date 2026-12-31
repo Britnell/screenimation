@@ -75,11 +75,11 @@ const stairs = {
 	steepness: { min: 0.22, max: 0.34 }, // how much it changes the drop of a step, in cubes. Less than the drop itself
 };
 const valley = {
-	height: 2, // from the lowest hollow to the highest hill, in cubes. Low enough that hills never hide anything
-	length: 8, // from one hill to the next, in columns
-	slope: 0.3,
-	hold: 6000, // how long hills and hollows stay (ms)
-	move: 6000, // how long they take to swap places (ms)
+	// How much lower each next column is than the one before, in cubes, which repeats in both directions. The zeros make
+	// flat plateaus of 3 by 3 columns and steps of 3 by 1. Where the others cross, they look like a waffle.
+	drops: [0, 0, 0.15, 0.43, 0.62, 0.62, 0.43, 0.15],
+	slope: 0.3, // of the ground, which has to be the average of these
+	step: 2800, // for all plateaus to move over by one column (ms)
 };
 const skyline = {
 	height: 8, // of the highest building, in cubes, with some room to spare
@@ -223,17 +223,10 @@ const shapes = {
 		const tilt = vary * (2 * chance(5) - 1) * y; // around the middle, so staircases drift apart towards the edges
 		return (tilt + uneven * chance(4) + wave * Math.sin(turns * 2 * Math.PI) + highestStairWave) / heightOfStairs;
 	},
-	// A regular grid of round hills with hollows in between, like an egg carton. It stands still for a while, and then
-	// all hills sink while the hollows rise, until they have swapped places.
-	valley: (x: number, y: number, time: number, { start }: Look) => {
-		const { length, hold, move } = valley;
-		const turns = Math.max(Math.abs(time) * period - start, 0) / (hold + move);
-		const turn = Math.floor(turns);
-		const swapped = ease(((turns - turn) * (hold + move) - hold) / move);
-		const side = (turn % 2 ? -1 : 1) * (1 - 2 * swapped); // from 1 to -1, or back
-		const hill = (Math.cos((x / length) * 2 * Math.PI) + Math.cos((y / length) * 2 * Math.PI)) / 2;
-		return (hill * side + 1) / 2;
-	},
+	// A regular grid of flat plateaus, with stairs in between. The columns stay where they are, but rise and sink so that
+	// all plateaus steadily move along one side of the grid, from each place to the next.
+	valley: (x: number, y: number, time: number, { height }: Look) =>
+		(valleyAt(x, (time * period) / valley.step) + valleyAt(y, 0)) / height,
 	// Buildings packed closely together, with hardly any ground in between. All columns of a building move as one.
 	skyline: (x: number, y: number, time: number, { seed, height }: Look) =>
 		floorsAt(x, y, Math.abs(time) * period, seed) / height,
@@ -246,6 +239,48 @@ const shapes = {
 	},
 };
 
+// How high the columns of the valley are above the sloping ground, in one direction and around 0, when all plateaus are
+// this far on their way to the next column, from 0 to 1. A plateau first gets its new column and only then loses its
+// last one, so there are always three that are exactly level.
+function valleyHeights(progress: number) {
+	const { drops, slope } = valley;
+	const count = drops.length;
+	const next = drops.map((_, i) => drops[(i + count - 1) % count]);
+	const isEdge = (i: number) => !drops[i] || !next[i];
+	const moved = drops.map((drop, i) => {
+		if (!isEdge(i)) return mix(drop, next[i], progress);
+		return mix(drop, next[i], clamp(next[i] ? progress * 2 - 1 : progress * 2));
+	});
+	// The other steps make up for it, so that it all still ends at the height of the ground.
+	const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+	const edges = sum(moved.filter((_, i) => isEdge(i)));
+	const scale = (count * slope - edges) / (sum(moved) - edges);
+	let height = 0;
+	const heights = moved.map((drop, i) => {
+		const own = height;
+		height += slope - (isEdge(i) ? drop : drop * scale);
+		return own;
+	});
+	const average = sum(heights) / count;
+	return heights.map((value) => value - average);
+}
+
+const restingValley = valleyHeights(0);
+const lowestValley = Math.min(...restingValley);
+const heightOfValley = 2 * (Math.max(...restingValley) - lowestValley);
+
+// The height of one column, from 0, after all plateaus have moved over by this many. Every column in a frame needs the
+// same heights, so they're only worked out once.
+let movingValley = { progress: 0, heights: restingValley };
+function valleyAt(column: number, moved: number) {
+	const whole = Math.floor(moved);
+	const progress = moved - whole;
+	if (progress && progress !== movingValley.progress) movingValley = { progress, heights: valleyHeights(progress) };
+	const heights = progress ? movingValley.heights : restingValley;
+	const count = heights.length;
+	return heights[(((column - whole) % count) + count) % count] - lowestValley;
+}
+
 const highestStairWave = (stairs.steepness.max * stairs.length.max) / (2 * Math.PI);
 const heightOfStairs = stairs.uneven + 2 * highestStairWave;
 
@@ -256,8 +291,11 @@ const lengths: Partial<Record<Shape, { min: number; max: number }>> & { other: {
 };
 
 // How much lower the next column is, down to the right (x) and down to the left (y), and how much y varies.
-const slopesOf = ({ shape, slope }: Look) =>
-	shape === "stairs" ? { x: stairs.between, y: stairs.drop, vary: stairs.vary } : { x: slope, y: slope, vary: 0 };
+function slopesOf({ shape, slope }: Look) {
+	if (shape === "stairs") return { x: stairs.between, y: stairs.drop, vary: stairs.vary };
+	if (shape === "valley") return { x: valley.slope, y: valley.slope, vary: 0 }; // its plateaus are only flat with this one
+	return { x: slope, y: slope, vary: 0 };
+}
 
 // The look at this place in the order, which goes round and round.
 function lookAt(place: number, start: number): Look {
@@ -273,7 +311,7 @@ function heightFor(shape: Shape, isIllusion: boolean) {
 	if (shape === "skyline") return skyline.height;
 	if (shape === "ridges") return ridges.height + ridges.wave;
 	if (shape === "stairs") return heightOfStairs;
-	if (shape === "valley") return valley.height;
+	if (shape === "valley") return heightOfValley;
 	if (isIllusion) return 1;
 	return Math.round(random(shape === "rings" ? 3 : 2, 4));
 }
@@ -403,18 +441,18 @@ export const blocks: Pattern<Blocks> = {
 				const rightDepth = nextTops[i + 1] - halfHeight - y;
 				// Everything reaches a little under what's drawn after it, or hairlines would show in between.
 				if (leftDepth > 0) {
-					left.moveTo(x - halfWidth - overlap, y - overlap);
+					left.moveTo(x - halfWidth - overlap, y); // any higher would stick out at the corner
 					left.lineTo(x + overlap, y + halfHeight - overlap);
 					left.lineTo(x + overlap, y + halfHeight + leftDepth + overlap);
 					left.lineTo(x - halfWidth - overlap, y + leftDepth + overlap);
 				}
 				if (rightDepth > 0) {
-					right.moveTo(x + halfWidth + overlap, y - overlap);
+					right.moveTo(x + halfWidth + overlap, y);
 					right.lineTo(x, y + halfHeight - overlap);
 					right.lineTo(x, y + halfHeight + rightDepth + overlap);
 					right.lineTo(x + halfWidth + overlap, y + rightDepth + overlap);
 				}
-				addDiamond(top, x, y, halfWidth, halfHeight + overlap);
+				addDiamond(top, x, y, halfWidth, halfHeight, overlap);
 				const open = sparkleAt((row + column) / 2, (row - column) / 2, now) * sparkle.size;
 				if (open > 0) addDiamond(accent, x, y, halfWidth * open, halfHeight * open);
 			}
@@ -433,11 +471,15 @@ export const blocks: Pattern<Blocks> = {
 	},
 };
 
-function addDiamond(path: Path2D, x: number, y: number, halfWidth: number, halfHeight: number) {
-	path.moveTo(x - halfWidth, y);
-	path.lineTo(x, y - halfHeight);
-	path.lineTo(x + halfWidth, y);
-	path.lineTo(x, y + halfHeight);
+// Reaches this much further up and down, with the edges still at the same angle. So those of level tops form one straight
+// line, without notches.
+function addDiamond(path: Path2D, x: number, y: number, halfWidth: number, halfHeight: number, extra = 0) {
+	path.moveTo(x - halfWidth, y - extra);
+	path.lineTo(x, y - halfHeight - extra);
+	path.lineTo(x + halfWidth, y - extra);
+	path.lineTo(x + halfWidth, y + extra);
+	path.lineTo(x, y + halfHeight + extra);
+	path.lineTo(x - halfWidth, y + extra);
 	path.closePath();
 }
 
