@@ -7,13 +7,15 @@ type Size = { width: number; height: number };
 type Position = { x: number; y: number };
 // The group is the name of one that exists. Without one, a screen is on its own.
 type Placed = Position & { group?: string };
-// Top left corner and size on the shared canvas, both in CSS pixels for now. Y goes down.
-type Screen = Size & Placed;
+// Top left corner and size on the shared canvas. Y goes down. The scale is how many of the screen's own CSS pixels go
+// into one of the shared canvas, so everything looks equally large on every screen. The size already includes it.
+type Screen = Size & Placed & { scale: number };
 
 const maxSilence = 120_000; // ms
 const maxSavedPositions = 100; // every new tab adds one
 const maxHistory = 100; // patterns
 const groupNames = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const scaleRange = { min: 0.5, max: 2 };
 const minLead = 1.2; // how much faster a screen has to be to take over, as measurements vary
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -30,6 +32,9 @@ function isValid(key: string, value: unknown) {
   const expected = key === "sleepAt" ? "number" : typeof defaultSettings[key as keyof Settings];
   return typeof value === expected && (expected !== "number" || Number.isFinite(value));
 }
+
+const validScale = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, scaleRange.min), scaleRange.max) : 1;
 
 // Leaves out anything that isn't a setting, for example from an outdated page or file.
 const validSettings = (value: unknown): Partial<Settings> =>
@@ -73,8 +78,9 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
   const stalled = new Set<string>();
   let masterTimer: NodeJS.Timeout | undefined;
 
-  // Screens that want every screen to show its number, because they're rearranging them.
-  const identifying = new Set<string>();
+  // Screens that want every screen to show its number, because they're rearranging them, or a grid, because they're
+  // adjusting their scales.
+  const wanted = { identify: new Set<string>(), calibrate: new Set<string>() };
 
   let shuffleTimer: NodeJS.Timeout | undefined;
   const shown = new Set<string>(); // by shuffle or by hand, since all patterns have had their turn
@@ -215,10 +221,10 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     }
   }
 
-  function setIdentifying(id: string, on: boolean) {
-    if (on) identifying.add(id);
-    else if (!identifying.delete(id)) return;
-    app.emit("identify", identifying.size > 0);
+  function setWanted(what: keyof typeof wanted, id: string, on: boolean) {
+    if (on) wanted[what].add(id);
+    else if (!wanted[what].delete(id)) return;
+    app.emit(what, wanted[what].size > 0);
   }
 
   if (pattern) shown.add(pattern);
@@ -231,7 +237,14 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     // Sent on joining and again whenever the screen size changes or the speed is known.
     socket.on(
       "register",
-      ({ width, height, tab, speed, patterns: names }: Size & { tab: string; speed?: unknown; patterns?: unknown }) => {
+      ({
+        width,
+        height,
+        tab,
+        scale: savedScale,
+        speed,
+        patterns: names,
+      }: Size & { tab: string; scale?: unknown; speed?: unknown; patterns?: unknown }) => {
         speeds.set(socket.id, typeof speed === "number" && Number.isFinite(speed) ? speed : 0);
         if (isStrings(names)) patterns = names;
         // A saved pattern may no longer exist. If there's a scene, then the master does know it.
@@ -240,19 +253,43 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
         for (const [id, other] of tabs) if (other === tab && id !== socket.id) stalled.add(id);
         tabs.set(socket.id, tab);
         const placed: Placed = screens.get(socket.id) ?? savedPositions.get(tab) ?? nextPosition();
-        place(socket.id, { x: placed.x, y: placed.y, group: placed.group, width, height });
+        // Every device keeps its own scale. While it's connected, the one here can be newer.
+        const scale = screens.get(socket.id)?.scale ?? validScale(savedScale);
+        place(socket.id, {
+          x: placed.x,
+          y: placed.y,
+          group: placed.group,
+          width: width / scale,
+          height: height / scale,
+          scale,
+        });
         updateMaster();
-        socket.emit("identify", identifying.size > 0);
+        socket.emit("identify", wanted.identify.size > 0);
+        socket.emit("calibrate", wanted.calibrate.size > 0);
       },
     );
 
-    socket.on("identify", (on: unknown) => setIdentifying(socket.id, on === true));
+    socket.on("identify", (on: unknown) => setWanted("identify", socket.id, on === true));
+    socket.on("calibrate", (on: unknown) => setWanted("calibrate", socket.id, on === true));
 
     // Any screen can move any other one.
     socket.on("move", ({ id, x, y }: Position & { id: string }) => {
       const screen = screens.get(id);
       if (!screen) return;
       place(id, { ...screen, x, y });
+      sendLayout();
+    });
+
+    // Makes everything on a screen one percent larger or smaller. Its middle stays where it is.
+    socket.on("scale", ({ id, direction }: { id: string; direction: unknown }) => {
+      const screen = screens.get(id);
+      if (!screen || (direction !== 1 && direction !== -1)) return;
+      const scale = validScale(Math.round(screen.scale * 100 + direction) / 100);
+      const width = (screen.width * screen.scale) / scale;
+      const height = (screen.height * screen.scale) / scale;
+      const x = screen.x + (screen.width - width) / 2;
+      const y = screen.y + (screen.height - height) / 2;
+      place(id, { ...screen, x, y, width, height, scale });
       sendLayout();
     });
 
@@ -326,7 +363,8 @@ export function startApp(app: Namespace, loaded: unknown, save: (state: unknown)
     });
 
     function leave() {
-      setIdentifying(socket.id, false);
+      setWanted("identify", socket.id, false);
+      setWanted("calibrate", socket.id, false);
       if (!screens.delete(socket.id)) return;
       tabs.delete(socket.id);
       speeds.delete(socket.id);

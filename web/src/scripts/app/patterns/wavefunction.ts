@@ -126,8 +126,8 @@ export const wavefunction: Pattern<Wavefunction> = {
 	draw({ start, cellSize, columns, firstColumn, error }, now, view) {
 		background.fillColor = new paper.Color("black");
 
-		// Sharp on screens with a high pixel density too.
-		const { pixelRatio } = paper.view;
+		// Sharp on screens with a high pixel density or another scale too.
+		const pixelRatio = paper.view.pixelRatio * paper.view.zoom;
 		const width = Math.round(view.width * pixelRatio);
 		const height = Math.round(view.height * pixelRatio);
 		if (raster.width !== width || raster.height !== height) raster.size = new paper.Size(width, height);

@@ -12,7 +12,8 @@ export function createSurface() {
 		// Call this first in every draw. Clears the image. Also set background.fillColor in every draw, because
 		// Paper.js only shows a new frame if one of its own items has changed.
 		begin(view: Box): CanvasRenderingContext2D {
-			const ratio = Math.min(paper.view.pixelRatio, maxPixelRatio);
+			// With the scale of this screen, so the image always has as many pixels as it takes up on screen.
+			const ratio = Math.min(paper.view.pixelRatio, maxPixelRatio) * paper.view.zoom;
 			const width = Math.round(view.width * ratio);
 			const height = Math.round(view.height * ratio);
 			if (raster.width !== width || raster.height !== height) raster.size = new paper.Size(width, height);

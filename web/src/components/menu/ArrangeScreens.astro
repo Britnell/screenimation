@@ -18,7 +18,23 @@ import Icon from "../Icon.astro";
 		<button id="add-group" class="pill">
 			Create group
 		</button>
+		<button id="adjust-scale" class="pill">
+			Adjust scale
+		</button>
 	</div>
+	<template id="screen-template">
+		<div class="screen">
+			<button data-direction="1" hidden>
+				<Icon name="plus" />
+			</button>
+			<span class="index"></span>
+			<span class="percentage" hidden></span>
+			<small class="name" hidden></small>
+			<button data-direction="-1" hidden>
+				<Icon name="minus" />
+			</button>
+		</div>
+	</template>
 	<template id="group-template">
 		<div class="group">
 			<button class="pill edit">
@@ -31,7 +47,7 @@ import Icon from "../Icon.astro";
 			</button>
 		</div>
 	</template>
-	{/* On top of each other, so the map keeps its size when the other one shows. */}
+	{/* On top of each other, so the map keeps its size when another one shows. */}
 	<div id="hints" class="soft">
 		<p id="arrange-hint">
 			Drag the screens to where they are in the room. Each one shows its number now. The filled one is this
@@ -40,6 +56,10 @@ import Icon from "../Icon.astro";
 		<p id="group-hint">
 			Tap screens to add them to group <span></span> or take them out. For now, groups only work in Maze,
 			Marbling, Lava, Moons, Bauhaus and Hilbert.
+		</p>
+		<p id="scale-hint">
+			Every screen shows a grid now. Press plus or minus until its squares are equally large on all of them. Each
+			device remembers its scale.
 		</p>
 	</div>
 </section>
@@ -108,14 +128,32 @@ import Icon from "../Icon.astro";
 		touch-action: none;
 	}
 	/* --group is the colour of the group, set by the script. */
+	#layout .screen span,
 	#layout .screen small {
 		pointer-events: none; /* the screen itself is what can be tapped and dragged */
+	}
+	#layout .screen small {
 		margin-top: 0.125rem;
 		padding: 0.125rem 0.4375rem;
 		border-radius: 0.625rem;
 		background: var(--group);
 		color: #fff;
 		font-size: 0.875rem;
+	}
+	#layout .percentage {
+		font-size: 0.875rem;
+	}
+	/* Together they fill the screen, as it can be small on the map. */
+	#layout .screen button {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		min-height: 0;
+	}
+	#layout .screen [hidden] {
+		display: none;
 	}
 	#layout .own {
 		background: var(--text);
@@ -146,7 +184,8 @@ import Icon from "../Icon.astro";
 	/* Margins instead of gap, which old phones don't know. */
 	#ui #group-editing,
 	#groups .group,
-	#ui #add-group {
+	#ui #add-group,
+	#ui #adjust-scale {
 		margin: 0.5rem 0.5rem 0 0;
 	}
 	#groups .group {
@@ -186,6 +225,9 @@ import Icon from "../Icon.astro";
 	#groups .group.editing {
 		background: var(--group);
 		color: #fff;
+	}
+	#layout.scaling .screen {
+		cursor: default;
 	}
 	#groups .group:not(.editing) .edit .icon:last-child,
 	#groups .group.editing .edit span + .icon {

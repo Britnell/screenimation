@@ -2,8 +2,20 @@
 // covers everything else while it's open.
 // While a group is being edited, tapping a screen adds it or takes it out, and nothing can be dragged. It's the same view,
 // with the screens of that group filled with its colour. Its button says "Done" then, and the other buttons are hidden.
+// While the scales are being adjusted, every screen has a plus and minus button instead. All screens show a grid then.
 // The server keeps the positions and sends them to every screen on each change.
-import { addGroup, layout, move, onChange, ownId, removeGroup, setGroup, showNumbers } from "../canvas";
+import {
+	addGroup,
+	changeScale,
+	layout,
+	move,
+	onChange,
+	ownId,
+	removeGroup,
+	setGroup,
+	showGrid,
+	showNumbers,
+} from "../canvas";
 import { find, findAll } from "./dom";
 
 const maxScale = 0.4; // one or two screens would fill the map, without room to drag
@@ -12,10 +24,12 @@ const view = find("#arrange");
 const map = find("#layout");
 const groupList = find("#group-list");
 const groupTemplate = find<HTMLTemplateElement>("#group-template");
+const screenTemplate = find<HTMLTemplateElement>("#screen-template");
 
 let drag: { id: string; pointer: number; grabX: number; grabY: number; x: number; y: number } | null = null;
 let zoom = { scale: 1, x: 0, y: 0 }; // x and y are the point in the middle of the map
 let editing: string | null = null; // the name of a group
+let scaling = false; // never while editing a group
 // Of the groups, to tell them apart. White text is readable on all of them.
 const groupColors = ["#1f8a4c", "#2f6fe0", "#c2570c", "#c2338a", "#7c4ddb", "#0b7f8f", "#cc3340", "#7d6a00"];
 const colorOf = (group: string) => groupColors[(group.charCodeAt(0) - 65) % groupColors.length];
@@ -29,7 +43,17 @@ export const isArranging = () => !view.hidden;
 export function setArranging(on: boolean) {
 	view.hidden = !on;
 	showNumbers(on);
+	setScaling(false);
 	editGroup(null);
+}
+
+function setScaling(on: boolean) {
+	scaling = on;
+	release();
+	showGrid(on);
+	map.classList.toggle("scaling", on);
+	drawGroups();
+	drawLayout();
 }
 
 // Null goes back to moving the screens.
@@ -39,25 +63,35 @@ function editGroup(name: string | null) {
 	drawLayout();
 }
 
-// For the escape key, one step back: first from editing a group, then to the menu.
-export const finishArranging = () => (editing ? editGroup(null) : setArranging(false));
+// For the escape key, one step back: first from editing a group or adjusting the scales, then to the menu.
+export function finishArranging() {
+	if (editing) editGroup(null);
+	else if (scaling) setScaling(false);
+	else setArranging(false);
+}
 
 function drawGroups() {
 	if (editing && !layout.groups.includes(editing)) editing = null; // another device removed it
-	find("#arrange-hint").classList.toggle("hidden", editing !== null);
+	const isMoving = editing === null && !scaling;
+	find("#arrange-hint").classList.toggle("hidden", !isMoving);
+	find("#scale-hint").classList.toggle("hidden", !scaling);
 	find("#group-hint").classList.toggle("hidden", editing === null);
 	if (editing) find("#group-hint span").textContent = editing;
 	const editingLabel = find("#group-editing");
 	editingLabel.hidden = editing === null;
 	editingLabel.textContent = `Editing group ${editing}`;
-	find("#add-group").hidden = editing !== null;
-	find("#arrange-done").style.visibility = editing ? "hidden" : ""; // keeps its space, so the map doesn't move
+	find("#add-group").hidden = !isMoving;
+	const scaleButton = find("#adjust-scale");
+	scaleButton.hidden = editing !== null;
+	scaleButton.classList.toggle("bright", scaling);
+	scaleButton.textContent = scaling ? "Done" : "Adjust scale";
+	find("#arrange-done").style.visibility = isMoving ? "" : "hidden"; // keeps its space, so the map doesn't move
 	map.classList.toggle("grouping", editing !== null);
 	createGroupButtons();
 	for (const item of findAll("#group-list .group")) {
 		const { name } = item.dataset;
 		const isEditing = name === editing;
-		item.hidden = editing !== null && !isEditing;
+		item.hidden = !isMoving && !isEditing;
 		item.classList.toggle("editing", isEditing);
 		const edit = item.querySelector(".edit")!;
 		edit.querySelector("span")!.textContent = isEditing ? "Done" : name!;
@@ -88,8 +122,8 @@ function drawLayout() {
 	const { clientWidth, clientHeight } = map;
 	if (!clientWidth) return; // not in view
 	const { screens, bounds } = layout;
-	// Fit all screens, with room to drag. Not during a drag, or they'd move under the finger.
-	if (!drag && screens.length) {
+	// Fit all screens, with room to drag. Not while a finger is down, or they'd move under it.
+	if (!drag && !held && screens.length) {
 		const { x, y, width, height } = bounds;
 		const fit = Math.min(clientWidth / width, clientHeight / height);
 		zoom = { scale: Math.min(fit * 0.85, maxScale), x: x + width / 2, y: y + height / 2 };
@@ -103,19 +137,26 @@ function drawLayout() {
 		box.remove();
 		boxes.delete(id);
 	}
-	screens.forEach(({ id, group, x, y, width, height }, index) => {
+	screens.forEach(({ id, group, scale, x, y, width, height }, index) => {
 		let box = boxes.get(id);
 		if (!box) {
-			box = document.createElement("div");
+			map.append(screenTemplate.content.cloneNode(true));
+			box = map.lastElementChild as HTMLElement;
 			box.dataset.id = id;
 			boxes.set(id, box);
-			map.append(box);
 		}
-		box.textContent = String(index + 1);
-		if (group) {
-			const label = document.createElement("small");
-			label.textContent = group;
-			box.append(label);
+		// Its elements stay the same, as a button can be held down meanwhile.
+		box.querySelector(".index")!.textContent = String(index + 1);
+		const label = box.querySelector<HTMLElement>(".name")!;
+		label.hidden = !group || scaling;
+		label.textContent = group ?? "";
+		const percentage = box.querySelector<HTMLElement>(".percentage")!;
+		percentage.hidden = !scaling;
+		percentage.textContent = `${Math.round(scale * 100)}%`;
+		for (const button of box.querySelectorAll<HTMLElement>("button")) {
+			button.hidden = !scaling;
+			const change = button.dataset.direction === "1" ? "larger" : "smaller";
+			button.setAttribute("aria-label", `Make everything on screen ${index + 1} ${change}`);
 		}
 		box.style.setProperty("--group", group ? colorOf(group) : "");
 		box.className = "screen";
@@ -133,7 +174,7 @@ map.addEventListener("pointerdown", (event) => {
 	const box = event.target as HTMLElement;
 	const id = box.dataset.id;
 	const screen = findScreen(id);
-	if (editing || drag || !id || !screen) return;
+	if (editing || scaling || drag || !id || !screen) return;
 	box.setPointerCapture(event.pointerId);
 	const { x, y } = screen;
 	drag = {
@@ -162,6 +203,48 @@ map.addEventListener("click", (event) => {
 	const screen = findScreen((event.target as HTMLElement).dataset.id);
 	if (editing && screen) setGroup(screen.id, screen.group === editing ? null : editing);
 });
+
+// The plus and minus buttons. Holding one down keeps going.
+const holdDelay = 400; // ms
+const holdInterval = 80; // ms
+let held: number | undefined; // the timer, while a button is down
+
+function release() {
+	clearTimeout(held);
+	held = undefined;
+}
+
+function pressScale(target: EventTarget | null) {
+	const button = (target as HTMLElement).closest<HTMLElement>("button[data-direction]");
+	const id = button?.closest<HTMLElement>(".screen")?.dataset.id;
+	if (!button || !id) return;
+	const change = () => changeScale(id, button.dataset.direction === "1" ? 1 : -1);
+	const repeat = () => {
+		change();
+		held = window.setTimeout(repeat, holdInterval);
+	};
+	release();
+	change();
+	return repeat;
+}
+
+map.addEventListener("pointerdown", (event) => {
+	if (event.button !== 0) return;
+	const repeat = pressScale(event.target);
+	if (repeat) held = window.setTimeout(repeat, holdDelay);
+});
+map.addEventListener("click", (event) => {
+	if (event.detail === 0) pressScale(event.target); // with the keyboard, as there's no pointerdown then
+});
+for (const event of ["pointerup", "pointercancel"]) {
+	document.addEventListener(event, () => {
+		if (held === undefined) return;
+		release();
+		drawLayout();
+	});
+}
+
+find("#adjust-scale").addEventListener("click", () => setScaling(!scaling));
 find("#add-group").addEventListener("click", () => {
 	addGroup().then(editGroup).catch(console.warn); // an empty group is of no use, so choose its screens right away
 });

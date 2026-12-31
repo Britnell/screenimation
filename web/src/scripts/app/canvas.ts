@@ -6,14 +6,17 @@ import { io } from "socket.io-client";
 import { setTone } from "../color";
 import { currentColor, sleepBrightness } from "./colorModes";
 import type { Drawing } from "./drawing";
+import { createGrid } from "./grid";
 import { defaultSettings, type Settings } from "./settings";
 import { measureSpeed } from "./speed";
 import { loadDrawing } from "./storage";
 
-// Top left corner and size, in CSS pixels of the shared canvas.
+// Top left corner and size, in pixels of the shared canvas. Those are CSS pixels on a screen with a scale of 1.
 export type Box = { x: number; y: number; width: number; height: number };
 export type Layout = {
-	screens: (Box & { id: string; group?: string })[]; // without a group, a screen is on its own
+	// Without a group, a screen is on its own. The scale is how much larger it draws everything, to make up for its
+	// pixel density. The size already includes it.
+	screens: (Box & { id: string; group?: string; scale: number })[];
 	bounds: Box;
 	groups: string[]; // the names of all of them, also those without screens
 };
@@ -53,6 +56,7 @@ const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 paper.setup(canvas);
 
 export const background = new paper.Path({ closed: true });
+const grid = createGrid();
 
 const socket = io(`http://${location.hostname}:3000/app`);
 
@@ -72,6 +76,7 @@ export let master: string | undefined; // the id of a screen in the layout
 export const ownId = () => socket.id; // the same for this screen. It changes with every connection
 export const isConnected = () => socket.connected;
 export let identifying = false; // whether every screen shows its number, because they're being rearranged
+let calibrating = false; // whether every screen shows a grid instead, because their scales are being adjusted
 export let utcOffset = 0; // of the server, in minutes
 
 // The same settings, for the patterns. The hue is the one of this moment, so it can also come from the time of day.
@@ -130,6 +135,9 @@ window.setInterval(() => {
 const tab = sessionStorage.getItem("tab") ?? Math.random().toString(36).slice(2);
 sessionStorage.setItem("tab", tab);
 
+// Belongs to the device, so unlike its position it's also kept for new tabs.
+const savedScale = () => Number(localStorage.getItem("scale")) || 1;
+
 let speed = 0; // of this device. Measured once per page load, and sent again with every connection
 
 function register() {
@@ -139,11 +147,13 @@ function register() {
 		width: window.innerWidth,
 		height: window.innerHeight,
 		tab,
+		scale: savedScale(),
 		speed,
 		patterns: patterns.map(({ name }) => name), // for shuffle
 	});
 	// The server forgets this when a screen leaves.
 	if (wantsNumbers) socket.emit("identify", true);
+	if (wantsGrid) socket.emit("calibrate", true);
 }
 
 measureSpeed()
@@ -166,6 +176,7 @@ socket.on("disconnect", () => {
 	isMaster = false;
 	unconfirmed = {}; // the reply may never come
 	setIdentifying(false);
+	calibrating = false;
 	notify("connection");
 });
 window.addEventListener("resize", register);
@@ -213,10 +224,13 @@ socket.on("settings", (value: Settings) => {
 });
 socket.on("drawing", setDrawing);
 socket.on("identify", setIdentifying);
+socket.on("calibrate", (value: boolean) => (calibrating = value));
 // Sent right after "state", so the master is already up to date.
 socket.on("layout", (value: Layout) => {
 	layout = value;
 	groups = findGroups(value);
+	const own = value.screens.find(({ id }) => id === socket.id);
+	if (own && own.scale !== savedScale()) localStorage.setItem("scale", String(own.scale));
 	notify("layout");
 });
 
@@ -320,6 +334,9 @@ export function move(id: string, x: number, y: number) {
 	socket.emit("move", { id, x, y });
 }
 
+// Makes everything on a screen one percent larger or smaller.
+export const changeScale = (id: string, direction: 1 | -1) => socket.emit("scale", { id, direction });
+
 // The name of the new group, once it's in the layout.
 export const addGroup = (): Promise<string> => socket.emitWithAck("addGroup");
 export const removeGroup = (name: string) => socket.emit("removeGroup", name);
@@ -332,6 +349,14 @@ export function showNumbers(on: boolean) {
 	if (on === wantsNumbers) return;
 	wantsNumbers = on;
 	socket.emit("identify", on);
+}
+
+// The same for the grid.
+let wantsGrid = false;
+export function showGrid(on: boolean) {
+	if (on === wantsGrid) return;
+	wantsGrid = on;
+	socket.emit("calibrate", on);
 }
 
 // From a point to the furthest corner of any screen, plus a bit extra. Anything that
@@ -386,10 +411,26 @@ function updateColor(now: number) {
 	const color = currentColor(settings, now, utcOffset);
 	hue = Math.round(color.hue * 10) / 10;
 	setTone({ saturation: Math.round(color.saturation * 1000) / 1000 }); // so the palette isn't new with every frame
-	const brightness = settings.brightness * color.brightness * sleepBrightness(settings, now);
+	// The grid has to be easy to see, also at night.
+	const brightness = calibrating ? 1 : settings.brightness * color.brightness * sleepBrightness(settings, now);
 	const opacity = String(Math.round(brightness * 1000) / 1000);
 	if (stage.style.opacity !== opacity) stage.style.opacity = opacity; // the page behind it is black
 	return brightness;
+}
+
+// Moves this screen's view to its place in the picture. Only the part that it returns has to be drawn.
+function lookAt({ x: left, y: top }: { x: number; y: number }): Box {
+	const { width, height } = paper.view.size;
+	const right = left + width;
+	const bottom = top + height;
+	paper.view.center = new paper.Point(left + width / 2, top + height / 2);
+	background.segments = [
+		[left, top],
+		[right, top],
+		[right, bottom],
+		[left, bottom],
+	] as any;
+	return { x: left, y: top, width, height };
 }
 
 const resendInterval = 20_000; // the server replaces a master after a minute of silence (ms)
@@ -401,6 +442,7 @@ export function play(all: Pattern<any>[]) {
 	// Stays the same while disconnected. Null until this screen has joined.
 	let offset: { x: number; y: number } | null = null;
 	let groupOffset = { x: 0, y: 0 }; // the same, but from the middle of its group
+	let scale = 1; // of this screen
 	// What is on screen. The previous run keeps moving until the first scene of the next one is here.
 	let shown: { scene: Scene; run: number } | null = null;
 	let sentAt = 0; // when this screen last sent a scene
@@ -423,6 +465,8 @@ export function play(all: Pattern<any>[]) {
 		// From the top left of all screens to the top left of this one.
 		const own = layout.screens.find(({ id }) => id === socket.id);
 		if (own) offset = { x: own.x - layout.bounds.x, y: own.y - layout.bounds.y };
+		// This scales every pattern: from here on, the size of the view is in pixels of the shared canvas.
+		if (own && own.scale !== scale) paper.view.zoom = scale = own.scale;
 		const inGroup = groups.flatMap(({ screens }) => screens).find(({ id }) => id === socket.id);
 		if (inGroup) groupOffset = { x: inGroup.x, y: inGroup.y };
 		if (!offset || !layout.bounds.width) return;
@@ -431,28 +475,23 @@ export function play(all: Pattern<any>[]) {
 			return;
 		}
 		updateFade();
+		grid.items.visible = calibrating;
+		if (calibrating) {
+			for (const { items } of patterns) items.visible = false;
+			background.fillColor = new paper.Color("#222");
+			grid.draw(lookAt(offset));
+			return;
+		}
 		if (scene) {
 			if (shown && (shown.run !== run || shown.scene.cut !== scene.cut)) startFade();
 			shown = { scene, run };
 		}
 		if (!shown) return;
 
-		const { width, height } = paper.view.size;
-		// Only the part of the picture that this screen looks at is needed.
 		const current = shown.scene;
 		const playing = find(current.pattern);
-		const { x: left, y: top } = playing?.grouped ? groupOffset : offset;
-		const right = left + width;
-		const bottom = top + height;
-		paper.view.center = new paper.Point(left + width / 2, top + height / 2);
-		background.segments = [
-			[left, top],
-			[right, top],
-			[right, bottom],
-			[left, bottom],
-		] as any;
-
+		const view = lookAt(playing?.grouped ? groupOffset : offset);
 		for (const { name, items } of patterns) items.visible = name === current.pattern;
-		playing?.draw(current, now, { x: left, y: top, width, height });
+		playing?.draw(current, now, view);
 	};
 }
