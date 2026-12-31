@@ -47,5 +47,5 @@ Working notes for the current big task, so work can continue after a context res
 - The sync update reloaded their server once, which reset hue, sizes and screen positions (they were only in memory). From now on they're saved.
 - Wave still fills up from black, so it can be dark for a few seconds after switching to it. Not changed, as existing animations stay as they are.
 - Nothing has been tested on a real old phone.
-- `pnpm build` puts syntax back that needs Chrome 85 (`??=`), whatever the es2019 target says. `pnpm dev` is fine.
+- `bun run build` puts syntax back that needs Chrome 85 (`??=`), whatever the es2019 target says. `bun run dev` is fine.
 - Known and left: daylight is an hour off after a clock change until a screen joins or resizes.

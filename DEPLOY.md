@@ -50,20 +50,20 @@ Decided against:
 - Daylight uses the server's time zone, which is UTC on Cloudflare. The phones send theirs when they join, and the room uses the master's.
 - `AddPhone.astro` makes its QR code on the computer, from its local IP. Online, it has to be made in the browser, from the address of the room. In development it still needs the local IP, as `localhost` doesn't work on a phone.
 - `/color` and `/socket` use Socket.IO and are only old tests, so remove them.
-- `pnpm build` leaves in syntax that needs Chrome 85 (`??=`), despite the es2019 target. Fix it, or check that all phones are new enough. `pnpm dev` doesn't have this problem.
+- `bun run build` leaves in syntax that needs Chrome 85 (`??=`), despite the es2019 target. Fix it, or check that all phones are new enough. `bun run dev` doesn't have this problem.
 
 HTTPS also lets phones use the real wake lock to stay awake, instead of a hidden video.
 
 ## Development
 
-`pnpm dev` still runs both, and phones still open `http://<computer's local IP>:4321`:
+`bun run dev` still runs both, and phones still open `http://<computer's local IP>:4321`:
 
 - Astro on port 4321. It forwards `/room` to port 3000, so the page uses the same address as online.
 - `wrangler dev` on port 3000, which runs the Worker and its rooms locally. No Cloudflare account needed.
 
 ## Deploying
 
-`pnpm run deploy` (not `pnpm deploy`, which is a command of pnpm itself) builds the site and runs `wrangler deploy`. It needs a Cloudflare account and `wrangler login` once. The site gets a `workers.dev` address, and can get its own domain later.
+`bun run deploy` builds the site and runs `wrangler deploy`. It needs a Cloudflare account and `wrangler login` once. The site gets a `workers.dev` address, and can get its own domain later.
 
 A phone that stays open keeps running the old page until it reloads, so the server has to cope with outdated pages for a while.
 
@@ -79,7 +79,7 @@ Cost: static files are free. Rooms count towards the limits for requests and for
 
 ## Steps
 
-1. Replace Socket.IO with the Worker and rooms, working in `pnpm dev`.
+1. Replace Socket.IO with the Worker and rooms, working in `bun run dev`.
 2. Creating a room, remembering the last one, and the QR code.
 3. Deploy, then test on the real phones: lag, sync between neighbouring screens, reconnecting after locking a phone, and leaving it on overnight.
 4. Limits and cleaning up old rooms, before anyone else gets the link.

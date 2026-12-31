@@ -6,9 +6,9 @@ Still exploring ideas: keep things simple and easy to iterate on.
 
 ## Stack
 
-pnpm workspace, TypeScript, runs only on the local network.
+Bun workspace, TypeScript, runs only on the local network.
 
-- `server/`: Socket.IO server (port 3000), coordinates the phones. Node runs the TypeScript directly, no build step.
+- `server/`: Socket.IO server (port 3000), coordinates the phones. Bun runs the TypeScript directly, no build step.
 - `web/`: Astro app (port 4321), drawn with Canvas 2D (Paper.js).
 
 ## The app (`/app`)
@@ -43,6 +43,8 @@ To add a pattern: write its file, add it to `catalog.ts`, and put a small greysc
 
 ## Commands
 
-- `pnpm install`
-- `pnpm dev`: runs both. Phones open `http://<computer's local IP>:4321`.
-- `pnpm format`: formats the code with Prettier, the same way Zed does on save. Always run it after editing code.
+- `bun install`
+- `bun run dev`: runs both. Phones open `http://<computer's local IP>:4321`.
+- `bun run pi`: only on the Pi. Runs both, pulls new commits every minute (`scripts/pull.sh`), and runs `scripts/forwarder.ts` in front of the two servers.
+- `bun run forward` and `bun run forward:stop`: on the laptop. Makes the Pi show the laptop's dev servers on the phones, or its own again.
+- `bun run format`: formats the code with Prettier, the same way Zed does on save. Always run it after editing code.

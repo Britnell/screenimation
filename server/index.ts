@@ -2,7 +2,7 @@ import { Server } from "socket.io";
 import { startApp } from "./app.ts";
 import { createStore } from "./store.ts";
 
-const port = 3000;
+const port = Number(process.env.SOCKET_PORT ?? 3000); // different on the Pi, behind the forwarder
 
 // Local network only: phones load the web app from another port, so allow any origin.
 const io = new Server(port, { cors: { origin: "*" } });
